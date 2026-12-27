@@ -4,11 +4,13 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -82,6 +84,8 @@ const (
 	idDAV        = 110
 	idUpdate     = 111
 	idRestore    = 112
+	idBrowse     = 113
+	idLog        = 114
 )
 
 type wc struct {
@@ -108,7 +112,15 @@ func say(hwnd uintptr, title, body string, flags uintptr) uintptr {
 	r, _, _ := pMessage.Call(hwnd, ptr(body), ptr(title), flags)
 	return r
 }
-func set(hwnd uintptr, s string) { pSetText.Call(hwnd, ptr(s)) }
+func set(hwnd uintptr, s string) {
+	pSetText.Call(hwnd, ptr(s))
+	if app != nil && hwnd != 0 && hwnd == app.status {
+		app.logs = append(app.logs, time.Now().Format("15:04:05")+" "+s)
+		if len(app.logs) > 40 {
+			app.logs = app.logs[len(app.logs)-40:]
+		}
+	}
+}
 func textOf(hwnd uintptr) string {
 	n, _, _ := pGetTextLength.Call(hwnd)
 	b := make([]uint16, n+1)
@@ -166,6 +178,8 @@ type gui struct {
 	settings                                                    Settings
 	settingsPath                                                string
 	restoreButton                                               uintptr
+	cacheChoice                                                 uintptr
+	logs                                                        []string
 }
 
 var app *gui
@@ -195,7 +209,7 @@ func (g *gui) setBusy(b bool) {
 	for _, h := range g.buttons {
 		pEnable.Call(h, v)
 	}
-	for _, h := range []uintptr{g.remote, g.path, g.drive, g.mode, g.readonly, g.startup} {
+	for _, h := range []uintptr{g.remote, g.path, g.drive, g.mode, g.readonly, g.startup, g.cacheChoice} {
 		pEnable.Call(h, v)
 	}
 }
@@ -254,8 +268,8 @@ func (g *gui) refreshProfiles() {
 	}
 	g.refreshDrives()
 }
-func (g *gui) refresh() {
-	prev := comboText(g.remote)
+func (g *gui) refresh() { g.refreshSelect(comboText(g.remote)) }
+func (g *gui) refreshSelect(prev string) {
 	g.task("正在读取本地云盘配置…", func() func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -297,7 +311,11 @@ func (g *gui) configure() {
 	})
 }
 func (g *gui) mount() {
-	p := Profile{Remote: comboText(g.remote), Path: textOf(g.path), Drive: comboText(g.drive), Network: send(g.mode, cbGetSel, 0, 0) == 1, ReadOnly: send(g.readonly, bmCheck, 0, 0) == 1, CacheGiB: 5}
+	cache, _ := strconv.Atoi(comboText(g.cacheChoice))
+	if cache < 1 {
+		cache = 5
+	}
+	p := Profile{Remote: comboText(g.remote), Path: textOf(g.path), Drive: comboText(g.drive), Network: send(g.mode, cbGetSel, 0, 0) == 1, ReadOnly: send(g.readonly, bmCheck, 0, 0) == 1, CacheGiB: cache}
 	if p.Remote == "" || p.Drive == "" {
 		g.fail(fmt.Errorf("请选择云盘和可用盘符。"))
 		return
@@ -394,26 +412,30 @@ func (g *gui) close() {
 func (g *gui) makeControls() {
 	headline := g.label("CloudMount   云盘挂载", 24, 16, 730, 36)
 	send(headline, wmFont, g.titlefont, 1)
-	title := g.label("一键连接已授权云盘 · 选择本地磁盘或网络磁盘", 24, 58, 730, 26)
+	title := g.label("① 添加云盘  ② 选择盘符与安全权限  ③ 挂载", 24, 58, 730, 26)
 	send(title, wmFont, g.font, 1)
 	g.dep = g.label("组件：正在检查…", 24, 91, 738, 27)
 	g.label("已配置云盘", 24, 133, 130, 28)
 	g.remote = g.control("COMBOBOX", "", 0x3|wsTabstop|wsVScroll, 155, 130, 330, 190, 201)
-	g.button("WebDAV 图形配置", 500, 130, 150, 30, idDAV)
+	g.button("添加云盘", 500, 130, 150, 30, idDAV)
 	g.button("刷新", 662, 130, 88, 30, idRefresh)
-	g.button("其他配置", 24, 306, 120, 42, idConfigure)
+	g.button("管理配置", 24, 306, 120, 42, idConfigure)
 	g.label("云盘目录（空为根）", 24, 176, 130, 28)
-	g.path = g.control("EDIT", "", wsBorder|wsTabstop|0x80, 155, 173, 595, 32, 202)
+	g.path = g.control("EDIT", "", wsBorder|wsTabstop|0x80, 155, 173, 460, 32, 202)
+	g.button("选择目录", 625, 173, 125, 32, idBrowse)
 	g.label("盘符", 24, 220, 130, 28)
 	g.drive = g.control("COMBOBOX", "", 0x3|wsTabstop|wsVScroll, 155, 216, 140, 190, 203)
 	g.label("挂载类型", 315, 220, 95, 28)
 	g.mode = g.control("COMBOBOX", "", 0x3|wsTabstop, 415, 216, 335, 140, 204)
 	combo(g.mode, []string{"本地磁盘（固定驱动器）", "本地网络磁盘（网络驱动器）"}, "本地磁盘（固定驱动器）")
-	g.readonly = g.control("BUTTON", "只读挂载（推荐，取消勾选将允许云端文件变更）", 0x3|wsTabstop, 154, 264, 596, 32, 205)
+	g.readonly = g.control("BUTTON", "只读挂载（推荐）", 0x3|wsTabstop, 154, 264, 250, 32, 205)
+	g.label("可写缓存上限 GiB", 410, 268, 155, 25)
+	g.cacheChoice = g.control("COMBOBOX", "", 0x3|wsTabstop, 570, 264, 180, 140, 207)
+	combo(g.cacheChoice, []string{"1", "5", "10", "20", "50", "100"}, "5")
 	send(g.readonly, bmSetCheck, 1, 0)
 	g.button("挂载所选云盘", 155, 306, 195, 42, idMount)
 	g.button("组件说明", 365, 306, 150, 42, idDriver)
-	g.button("国内网盘接入说明", 530, 306, 220, 42, idUC)
+	g.button("图文配置指南", 530, 306, 220, 42, idUC)
 	g.label("本工具管理的挂载", 24, 366, 730, 30)
 	g.list = g.control("LISTBOX", "", wsBorder|wsTabstop|wsVScroll|0x100, 24, 398, 726, 136, 206)
 	g.button("在资源管理器打开", 24, 550, 200, 36, idOpen)
@@ -426,7 +448,8 @@ func (g *gui) makeControls() {
 	if startupEnabled(g.exe) {
 		send(g.startup, bmSetCheck, 1, 0)
 	}
-	g.status = g.label("状态：就绪。", 24, 625, 726, 44)
+	g.status = g.label("状态：就绪。", 24, 625, 615, 44)
+	g.button("操作记录", 650, 625, 100, 30, idLog)
 	if g.engine.Binary == "" {
 		set(g.dep, "组件：缺少已校验 rclone。点击组件说明；程序不会自动下载。")
 	} else if driverPresent() {
@@ -475,6 +498,18 @@ func wndProc(h, m, w, l uintptr) uintptr {
 				} else {
 					send(g.startup, bmSetCheck, 0, 0)
 				}
+			case idBrowse:
+				g.pickDirs(comboText(g.remote), textOf(g.path))
+			case idLog:
+				if len(g.logs) == 0 {
+					say(h, Product, "尚无操作记录。", 0x40)
+				} else {
+					start := len(g.logs) - 15
+					if start < 0 {
+						start = 0
+					}
+					say(h, "最近操作记录（本次运行）", strings.Join(g.logs[start:], "\n"), 0x40)
+				}
 			case idRestore:
 				g.configureRestore()
 			case idUpdate:
@@ -482,7 +517,7 @@ func wndProc(h, m, w, l uintptr) uintptr {
 			case idDAV:
 				g.davDialog()
 			case idConfigure:
-				g.configure()
+				g.manageRemotes()
 			case idRefresh:
 				g.refresh()
 			case idMount:
@@ -494,7 +529,7 @@ func wndProc(h, m, w, l uintptr) uintptr {
 			case idDriver:
 				_ = openPath(filepath.Join(g.dir, "Help.html"))
 			case idUC:
-				say(h, "国内网盘接入说明", "目前未核实 UC、迅雷、夸克、光鸭提供可直接挂载的官方通用接口；百度网盘虽有官方 OAuth 文件 API，尚需开发者资格和专用适配。rclone 无上述原生后端。\n\n如果你的服务方提供经过授权的 WebDAV / SMB / S3 接口，请通过「添加 / 配置账号」选择对应后端。不要把浏览器 Cookie、验证码或账号密码交给第三方。\n\n此版本不能直接登录上述五家网盘。", 0x40)
+				_ = openPath(filepath.Join(g.dir, "Help.html"))
 			case idHelp:
 				if err := openPath(filepath.Join(g.dir, "Help.html")); err != nil {
 					say(h, Product+" v"+Version, "首次配置账号，选择盘符与模式后挂载；需 WinFsp，推荐只读。退出前先安全卸载。", 0x40)
@@ -614,13 +649,77 @@ func main() {
 	_ = strings.Builder{} // no shell commands are built from user input
 }
 
-var davHwnd, davName, davURL, davUser, davPass uintptr
-var davRegistered bool
+var davHwnd, davProvider, davName, davURL, davUser, davPass, davInfo, davStatus, davManage, davTest, davSave uintptr
+var davRegistered, davBusy bool
+var davEditName string
+var davResults chan error
+var davFingerprint string
+var davOptions = []string{"OpenList 聚合云盘（独立服务）", "坚果云（官方 WebDAV）", "通用 HTTPS WebDAV"}
 
-func (g *gui) davDialog() {
+func currentPreset() DAVPreset {
+	n := int32(send(davProvider, cbGetSel, 0, 0))
+	if n < 0 || n > 2 {
+		return DAVOpenList
+	}
+	return DAVPreset(n)
+}
+func davForm() (DAVPreset, string, string, string, string, error) {
+	p := currentPreset()
+	name := strings.TrimSpace(textOf(davName))
+	url, err := normalizeDAV(p, textOf(davURL))
+	if err == nil && !validName(name) {
+		err = fmt.Errorf("请输入有效且唯一的云盘名称。")
+	}
+	return p, name, url, textOf(davUser), textOf(davPass), err
+}
+func fingerprint(p DAVPreset, endpoint, user, pass string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%d\x00%s\x00%s\x00%s", p, endpoint, user, pass))))
+}
+func updateDAVForm(reset bool) {
+	p := currentPreset()
+	davFingerprint = ""
+	if reset {
+		set(davUser, "")
+		set(davPass, "")
+		switch p {
+		case DAVOpenList:
+			set(davURL, openListDefault)
+			set(davName, "OpenList")
+		case DAVNutstore:
+			set(davURL, nutstoreDAV)
+			set(davName, "坚果云")
+		default:
+			set(davURL, "https://")
+			set(davName, "WebDAV")
+		}
+	}
+	if davEditName != "" {
+		set(davName, davEditName)
+	}
+	switch p {
+	case DAVOpenList:
+		set(davInfo, "先独立启动 OpenList，在其后台按官方方式添加云盘、分配用户 WebDAV 读取权限。填写 OpenList 用户账户，不是储存网盘账户；自动补 /dav/。")
+		pEnable.Call(davManage, 1)
+		pEnable.Call(davURL, 1)
+	case DAVNutstore:
+		set(davInfo, "坚果云官方固定地址。用户名为坚果云账户；密码必须是第三方应用密码，不是登录密码。")
+		pEnable.Call(davManage, 0)
+		pEnable.Call(davURL, 0)
+	default:
+		set(davInfo, "填写服务商正式授权的 HTTPS WebDAV 地址。不得使用不明 Cookie、Token 或私有登录接口。")
+		pEnable.Call(davManage, 0)
+		pEnable.Call(davURL, 1)
+	}
+	set(davStatus, "先测试连接；成功仅确认根目录可读，不代表可写。")
+}
+func (g *gui) davDialog() { g.davDialogEdit("", DAVMeta{Preset: DAVOpenList}) }
+func (g *gui) davDialogEdit(name string, meta DAVMeta) {
 	if len(g.engine.Profiles()) > 0 {
 		say(g.win, Product, "请先安全卸载当前盘符再修改配置。", 0x30)
 		return
+	}
+	if meta.Preset < DAVOpenList || meta.Preset > DAVGeneric {
+		meta.Preset = DAVGeneric
 	}
 	cname := u("CloudMountDAVDialog")
 	if !davRegistered {
@@ -630,24 +729,42 @@ func (g *gui) davDialog() {
 		}
 		davRegistered = true
 	}
-	w, _, _ := pCreate.Call(0, uintptr(unsafe.Pointer(cname)), ptr("新增已授权 WebDAV"), wsOverlapped, 0x80000000, 0x80000000, g.px(580), g.px(360), g.win, 0, g.inst, 0)
+	w, _, _ := pCreate.Call(0, uintptr(unsafe.Pointer(cname)), ptr("云盘连接向导 · OpenList / WebDAV"), wsOverlapped, 0x80000000, 0x80000000, g.px(720), g.px(490), g.win, 0, g.inst, 0)
 	if w == 0 {
 		return
 	}
 	davHwnd = w
+	davEditName = name
+	davBusy = false
+	davResults = make(chan error, 1)
 	parent := g.win
 	g.win = w
-	g.label("仅使用服务商正式提供的 HTTPS WebDAV 地址。", 20, 15, 520, 28)
-	g.label("显示名称", 20, 58, 110, 27)
-	davName = g.control("EDIT", "", wsBorder|wsTabstop|0x80, 140, 55, 400, 30, 301)
-	g.label("HTTPS 地址", 20, 102, 110, 27)
-	davURL = g.control("EDIT", "", wsBorder|wsTabstop|0x80, 140, 99, 400, 30, 302)
-	g.label("账户", 20, 146, 110, 27)
-	davUser = g.control("EDIT", "", wsBorder|wsTabstop|0x80, 140, 143, 400, 30, 303)
-	g.label("密码", 20, 190, 110, 27)
-	davPass = g.control("EDIT", "", wsBorder|wsTabstop|0x80|0x20, 140, 187, 400, 30, 304)
-	g.control("BUTTON", "保存配置", wsTabstop, 260, 243, 130, 38, 401)
-	g.control("BUTTON", "取消", wsTabstop, 409, 243, 130, 38, 402)
+	g.label("服务类型", 20, 18, 130, 25)
+	davProvider = g.control("COMBOBOX", "", 0x3|wsTabstop, 160, 14, 520, 150, 300)
+	combo(davProvider, davOptions, davOptions[int(meta.Preset)])
+	davInfo = g.label("", 20, 60, 660, 62)
+	g.label("显示名称", 20, 132, 125, 27)
+	davName = g.control("EDIT", "", wsBorder|wsTabstop|0x80, 160, 129, 520, 30, 301)
+	g.label("服务地址", 20, 176, 125, 27)
+	davURL = g.control("EDIT", "", wsBorder|wsTabstop|0x80, 160, 173, 520, 30, 302)
+	g.label("授权用户名", 20, 220, 125, 27)
+	davUser = g.control("EDIT", "", wsBorder|wsTabstop|0x80, 160, 217, 520, 30, 303)
+	g.label("授权密码", 20, 264, 125, 27)
+	davPass = g.control("EDIT", "", wsBorder|wsTabstop|0x80|0x20, 160, 261, 520, 30, 304)
+	davStatus = g.label("", 20, 304, 660, 45)
+	davManage = g.control("BUTTON", "打开 OpenList 管理页", wsTabstop, 20, 356, 185, 38, 403)
+	g.control("BUTTON", "官方文档", wsTabstop, 214, 356, 105, 38, 404)
+	davTest = g.control("BUTTON", "测试连接", wsTabstop, 331, 356, 105, 38, 405)
+	davSave = g.control("BUTTON", "保存配置", wsTabstop, 447, 356, 110, 38, 401)
+	g.control("BUTTON", "取消", wsTabstop, 568, 356, 105, 38, 402)
+	updateDAVForm(true)
+	if name != "" {
+		set(davName, name)
+		pEnable.Call(davName, 0)
+		if meta.Endpoint != "" {
+			set(davURL, meta.Endpoint)
+		}
+	}
 	g.win = parent
 	pEnable.Call(parent, 0)
 	pShow.Call(w, 1)
@@ -662,37 +779,124 @@ func davClose() {
 	pDestroy.Call(w)
 	u32.NewProc("SetForegroundWindow").Call(g.win)
 }
+func davSetBusy(b bool) {
+	davBusy = b
+	v := uintptr(1)
+	if b {
+		v = 0
+	}
+	for _, h := range []uintptr{davProvider, davName, davURL, davUser, davPass, davTest, davSave, davManage} {
+		pEnable.Call(h, v)
+	}
+	if !b {
+		if davEditName != "" {
+			pEnable.Call(davName, 0)
+		}
+		if currentPreset() == DAVNutstore {
+			pEnable.Call(davURL, 0)
+		}
+		if currentPreset() != DAVOpenList {
+			pEnable.Call(davManage, 0)
+		}
+	}
+}
 func davProc(h, m, w, l uintptr) uintptr {
 	g := app
 	if m == wmClose {
+		if davBusy {
+			return 0
+		}
 		davClose()
 		return 0
 	}
+	if m == wmApp {
+		err := <-davResults
+		davSetBusy(false)
+		if err != nil {
+			davFingerprint = ""
+			set(davStatus, "未通过："+err.Error())
+		} else {
+			p, _, u, user, pass, _ := davForm()
+			davFingerprint = fingerprint(p, u, user, pass)
+			set(davStatus, "连接通过：WebDAV 根目录可读。写权限仍须服务端授权。")
+		}
+		return 0
+	}
 	if m == wmCommand {
+		if davBusy {
+			return 0
+		}
 		switch w & 0xffff {
+		case 300:
+			if (w>>16)&0xffff == 1 {
+				updateDAVForm(true)
+			}
+			return 0
 		case 402:
 			davClose()
 			return 0
-		case 401:
-			name, endpoint, user, pass := strings.TrimSpace(textOf(davName)), strings.TrimSpace(textOf(davURL)), textOf(davUser), textOf(davPass)
-			if err := validateDAV(name, endpoint); err != nil {
+		case 403:
+			url, err := openListManagement(textOf(davURL))
+			if err != nil {
+				say(h, Product, err.Error(), 0x30)
+			} else {
+				_ = openPath(url)
+			}
+			return 0
+		case 404:
+			_ = openPath(davHelp(currentPreset()))
+			return 0
+		case 405:
+			p, _, endpoint, user, pass, err := davForm()
+			if err != nil {
 				say(h, Product, err.Error(), 0x30)
 				return 0
 			}
-			if say(h, Product, "凭据会保存在本机 rclone 配置中；不会发送给本工具的服务器。请确认你有权使用该服务。保存配置？", 0x34) != 6 {
+			if say(h, "只读连接检测", "仅向此服务器发送 Depth:0 WebDAV 请求：\n"+endpoint+"\n不列出文件或写入，不跟随跳转。继续？", 0x34) != 6 {
+				return 0
+			}
+			davSetBusy(true)
+			set(davStatus, "正在检测服务器及只读权限…")
+			go func() {
+				ctx, c := context.WithTimeout(context.Background(), 12*time.Second)
+				defer c()
+				davResults <- testDAV(ctx, p, endpoint, user, pass)
+				pPost.Call(h, wmApp, 0, 0)
+			}()
+			return 0
+		case 401:
+			p, name, endpoint, user, pass, err := davForm()
+			if err != nil {
+				say(h, Product, err.Error(), 0x30)
+				return 0
+			}
+			testState := "连接检测已通过。"
+			if davFingerprint != fingerprint(p, endpoint, user, pass) {
+				testState = "当前配置尚未通过检测（保存不代表可连接）。"
+			}
+			replace := davEditName != ""
+			if say(h, Product, testState+"\n凭据仅保存在本机 rclone 配置；默认只读。确认保存？", 0x34) != 6 {
 				return 0
 			}
 			davClose()
-			g.task("正在保存 WebDAV 配置…", func() func() {
+			g.task("正在保存授权配置…", func() func() {
 				ctx, c := context.WithTimeout(context.Background(), 30*time.Second)
 				defer c()
-				err := g.engine.CreateDAV(ctx, name, endpoint, user, pass)
+				err := g.engine.ConfigureDAV(ctx, p, name, endpoint, user, pass, replace)
 				return func() {
 					if err != nil {
 						g.fail(err)
-					} else {
-						g.refresh()
+						return
 					}
+					if g.settings.DAV == nil {
+						g.settings.DAV = map[string]DAVMeta{}
+					}
+					g.settings.DAV[name] = DAVMeta{Preset: p, Endpoint: endpoint}
+					if err := saveSettings(g.settingsPath, g.settings); err != nil {
+						say(g.win, Product, "云盘配置已保存；辅助编辑记录保存失败，可通过高级配置管理。", 0x30)
+					}
+					send(g.readonly, bmSetCheck, 1, 0)
+					g.refreshSelect(name)
 				}
 			})
 			return 0
@@ -702,6 +906,157 @@ func davProc(h, m, w, l uintptr) uintptr {
 	return r
 }
 
+var manageHwnd, manageList uintptr
+var manageNames []string
+var manageRegistered bool
+
+func (g *gui) manageRemotes() {
+	g.task("正在读取云盘配置列表…", func() func() {
+		ctx, c := context.WithTimeout(context.Background(), 15*time.Second)
+		defer c()
+		rs, err := g.engine.Remotes(ctx)
+		return func() {
+			if err != nil {
+				g.fail(err)
+				return
+			}
+			g.manageDialog(rs)
+		}
+	})
+}
+func (g *gui) manageDialog(rs []string) {
+	cname := u("CloudMountManageDialog")
+	if !manageRegistered {
+		c := wc{Size: uint32(unsafe.Sizeof(wc{})), Proc: syscall.NewCallback(manageProc), Instance: g.inst, Background: 16, Class: cname}
+		if r, _, _ := pRegister.Call(uintptr(unsafe.Pointer(&c))); r == 0 {
+			return
+		}
+		manageRegistered = true
+	}
+	w, _, _ := pCreate.Call(0, uintptr(unsafe.Pointer(cname)), ptr("已配置云盘管理"), wsOverlapped, 0x80000000, 0x80000000, g.px(660), g.px(380), g.win, 0, g.inst, 0)
+	if w == 0 {
+		return
+	}
+	manageHwnd = w
+	manageNames = rs
+	parent := g.win
+	g.win = w
+	g.label("这里只管理本机授权配置，不删除云端文件。", 22, 16, 610, 30)
+	manageList = g.control("LISTBOX", "", wsBorder|wsTabstop|wsVScroll|0x100, 22, 52, 610, 170, 510)
+	for _, n := range rs {
+		send(manageList, lbAdd, 0, ptr(n))
+	}
+	if len(rs) > 0 {
+		send(manageList, lbSetSel, 0, 0)
+	}
+	g.control("BUTTON", "新增", wsTabstop, 22, 238, 100, 36, 511)
+	g.control("BUTTON", "编辑", wsTabstop, 130, 238, 100, 36, 512)
+	g.control("BUTTON", "测试连接", wsTabstop, 238, 238, 115, 36, 513)
+	g.control("BUTTON", "删除本机配置", wsTabstop, 361, 238, 145, 36, 514)
+	g.control("BUTTON", "关闭", wsTabstop, 514, 238, 118, 36, 515)
+	g.control("BUTTON", "高级 rclone 配置", wsTabstop, 22, 285, 195, 35, 516)
+	g.win = parent
+	pEnable.Call(parent, 0)
+	pShow.Call(w, 1)
+	pUpdate.Call(w)
+}
+func manageClose() {
+	g := app
+	w := manageHwnd
+	manageHwnd = 0
+	pEnable.Call(g.win, 1)
+	pDestroy.Call(w)
+	u32.NewProc("SetForegroundWindow").Call(g.win)
+}
+func manageProc(h, m, w, l uintptr) uintptr {
+	g := app
+	if m == wmClose {
+		manageClose()
+		return 0
+	}
+	if m == wmCommand {
+		id := w & 0xffff
+		if id == 515 {
+			manageClose()
+			return 0
+		}
+		if id == 511 {
+			manageClose()
+			g.davDialog()
+			return 0
+		}
+		if id == 516 {
+			manageClose()
+			g.configure()
+			return 0
+		}
+		if id == 512 || id == 513 || id == 514 {
+			k := int32(send(manageList, lbGetSel, 0, 0))
+			if k < 0 || int(k) >= len(manageNames) {
+				say(h, Product, "请选择一个云盘。", 0x30)
+				return 0
+			}
+			name := manageNames[k]
+			if id == 512 {
+				if meta, ok := g.settings.DAV[name]; ok {
+					manageClose()
+					g.davDialogEdit(name, meta)
+				} else {
+					say(h, Product, "此旧版或其他类型配置请使用高级 rclone 配置编辑；不会读取或显示已有凭据。", 0x40)
+				}
+				return 0
+			}
+			if id == 513 {
+				manageClose()
+				g.task("正在检查云盘根目录…", func() func() {
+					ctx, c := context.WithTimeout(context.Background(), 25*time.Second)
+					defer c()
+					err := g.engine.TestSavedRemote(ctx, name)
+					return func() {
+						if err != nil {
+							g.fail(err)
+						} else {
+							set(g.status, "服务器根目录状态查询成功；不代表已授权写入。")
+							say(g.win, Product, "根目录状态查询成功；未列出文件或写入。", 0x40)
+						}
+					}
+				})
+				return 0
+			}
+			if len(g.engine.Profiles()) > 0 {
+				say(h, Product, "先安全卸载所有挂载再删除配置。", 0x30)
+				return 0
+			}
+			if say(h, "删除本机配置？", "删除本机 rclone 中的 "+name+" 授权配置，不删除任何云端文件。此本机授权下次需要重新配置。确认删除？", 0x34) != 6 {
+				return 0
+			}
+			manageClose()
+			g.task("正在删除本机配置…", func() func() {
+				ctx, c := context.WithTimeout(context.Background(), 20*time.Second)
+				defer c()
+				err := g.engine.DeleteRemote(ctx, name)
+				return func() {
+					if err != nil {
+						g.fail(err)
+						return
+					}
+					delete(g.settings.DAV, name)
+					if g.settings.AutoMount != nil && g.settings.AutoMount.Remote == name {
+						g.settings.AutoMount = nil
+					}
+					if e := saveSettings(g.settingsPath, g.settings); e != nil {
+						g.fail(e)
+					}
+					g.showRestore()
+					g.refresh()
+				}
+			})
+			return 0
+		}
+	}
+	r, _, _ := pDef.Call(h, m, w, l)
+	return r
+}
 func (g *gui) showRestore() {
 	p := g.settings.AutoMount
 	if p == nil {
@@ -894,4 +1249,122 @@ func (g *gui) downloadUpdate(m ReleaseManifest) {
 			}
 		}
 	})
+}
+
+var browseRegistered bool
+var browseHwnd, browseList uintptr
+var browseNames []string
+var browseRemote, browsePath string
+
+func (g *gui) pickDirs(name, path string) {
+	if name == "" {
+		say(g.win, Product, "先选择已配置的云盘。", 0x30)
+		return
+	}
+	norm, err := normalizeRemotePath(path)
+	if err != nil {
+		g.fail(err)
+		return
+	}
+	g.task("正在读取云盘目录…", func() func() {
+		ctx, c := context.WithTimeout(context.Background(), 25*time.Second)
+		defer c()
+		dirs, err := g.engine.BrowseDirs(ctx, name, norm)
+		return func() {
+			if err != nil {
+				g.fail(err)
+				return
+			}
+			g.browseDialog(name, norm, dirs)
+		}
+	})
+}
+func (g *gui) browseDialog(name, path string, dirs []string) {
+	cname := u("CloudMountBrowseDialog")
+	if !browseRegistered {
+		c := wc{Size: uint32(unsafe.Sizeof(wc{})), Proc: syscall.NewCallback(browseProc), Instance: g.inst, Background: 16, Class: cname}
+		if r, _, _ := pRegister.Call(uintptr(unsafe.Pointer(&c))); r == 0 {
+			return
+		}
+		browseRegistered = true
+	}
+	w, _, _ := pCreate.Call(0, uintptr(unsafe.Pointer(cname)), ptr("选择挂载目录（只读浏览）"), wsOverlapped, 0x80000000, 0x80000000, g.px(670), g.px(420), g.win, 0, g.inst, 0)
+	if w == 0 {
+		return
+	}
+	browseHwnd = w
+	browseRemote = name
+	browsePath = path
+	browseNames = dirs
+	parent := g.win
+	g.win = w
+	g.label("当前目录："+name+":/"+path, 22, 14, 620, 42)
+	browseList = g.control("LISTBOX", "", wsBorder|wsTabstop|wsVScroll|0x100, 22, 60, 620, 230, 520)
+	for _, d := range dirs {
+		send(browseList, lbAdd, 0, ptr(d))
+	}
+	if len(dirs) > 0 {
+		send(browseList, lbSetSel, 0, 0)
+	}
+	g.control("BUTTON", "打开所选目录", wsTabstop, 22, 308, 150, 38, 521)
+	g.control("BUTTON", "上一级", wsTabstop, 182, 308, 110, 38, 522)
+	g.control("BUTTON", "选择当前目录", wsTabstop, 302, 308, 185, 38, 523)
+	g.control("BUTTON", "取消", wsTabstop, 500, 308, 142, 38, 524)
+	g.win = parent
+	pEnable.Call(parent, 0)
+	pShow.Call(w, 1)
+	pUpdate.Call(w)
+}
+func browseClose() {
+	g := app
+	w := browseHwnd
+	browseHwnd = 0
+	pEnable.Call(g.win, 1)
+	pDestroy.Call(w)
+	u32.NewProc("SetForegroundWindow").Call(g.win)
+}
+func browseProc(h, m, w, l uintptr) uintptr {
+	g := app
+	if m == wmClose {
+		browseClose()
+		return 0
+	}
+	if m == wmCommand {
+		switch w & 0xffff {
+		case 524:
+			browseClose()
+			return 0
+		case 523:
+			path := browsePath
+			browseClose()
+			set(g.path, path)
+			set(g.status, "已选择挂载目录。请核对盘符及只读模式，再挂载。")
+			return 0
+		case 522:
+			if browsePath == "" {
+				return 0
+			}
+			parts := strings.Split(browsePath, "/")
+			path := strings.Join(parts[:len(parts)-1], "/")
+			name := browseRemote
+			browseClose()
+			g.pickDirs(name, path)
+			return 0
+		case 521:
+			i := int32(send(browseList, lbGetSel, 0, 0))
+			if i < 0 || int(i) >= len(browseNames) {
+				return 0
+			}
+			path := browseNames[i]
+			if browsePath != "" {
+				path = browsePath + "/" + path
+			}
+			name := browseRemote
+			browseClose()
+			g.pickDirs(name, path)
+			return 0
+		}
+	}
+	r, _, _ := pDef.Call(h, m, w, l)
+	return r
 }

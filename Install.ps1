@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 $target = Join-Path $env:LOCALAPPDATA 'Programs\CloudMount'
 $destExe = Join-Path $target 'CloudMount.exe'
 if (Get-Process CloudMount -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $destExe}) {throw 'Close CloudMount before installing.'}
-$files = @('CloudMount.exe','CloudMount.ico','Help.html','README.md','CHANGELOG.md','THIRD_PARTY.txt','LICENSE','NOTICE','rclone-COPYING.txt','GO-LICENSES.txt','Get-Rclone.cmd','Get-Rclone.ps1','Install.cmd','Install.ps1','Uninstall.ps1','SHA256SUMS.txt')
+$files = @('CloudMount.exe','CloudMount.ico','Help.html','ConfigurationGuide.png','README.md','CHANGELOG.md','THIRD_PARTY.txt','LICENSE','NOTICE','rclone-COPYING.txt','GO-LICENSES.txt','Get-Rclone.cmd','Get-Rclone.ps1','Install.cmd','Install.ps1','Uninstall.ps1','SHA256SUMS.txt')
 foreach ($file in $files) { if (!(Test-Path -LiteralPath (Join-Path $PSScriptRoot $file))) {throw "Incomplete package: $file"} }
 $checked=@{}
 foreach ($line in Get-Content -LiteralPath (Join-Path $PSScriptRoot 'SHA256SUMS.txt')) {
@@ -36,7 +36,7 @@ foreach ($lnk in @((Join-Path $desktop 'CloudMount.lnk'),(Join-Path $group 'Clou
 }
 $key='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CloudMount'
 New-Item -Path $key -Force|Out-Null
-$props=@{DisplayName='CloudMount';DisplayVersion='1.0.2';Publisher='CloudMount';InstallLocation=$target;DisplayIcon=(Join-Path $target 'CloudMount.ico');UninstallString=('powershell.exe -NoProfile -File "'+(Join-Path $target 'Uninstall.ps1')+'"')}
+$props=@{DisplayName='CloudMount';DisplayVersion='1.0.3';Publisher='CloudMount';InstallLocation=$target;DisplayIcon=(Join-Path $target 'CloudMount.ico');UninstallString=('powershell.exe -NoProfile -File "'+(Join-Path $target 'Uninstall.ps1')+'"')}
 foreach($name in $props.Keys) {New-ItemProperty -Path $key -Name $name -Value $props[$name] -PropertyType String -Force|Out-Null}
 New-ItemProperty -Path $key -Name NoModify -Value 1 -PropertyType DWord -Force|Out-Null
 Write-Host "Installed: $target"

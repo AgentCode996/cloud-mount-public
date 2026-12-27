@@ -12,7 +12,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,7 +22,7 @@ import (
 	"unicode"
 )
 
-const Version = "1.0.2"
+const Version = "1.0.3"
 const Product = "CloudMount 云盘挂载"
 
 type Profile struct {
@@ -49,10 +48,11 @@ func validateProfile(p Profile, remotes []string) (Profile, error) {
 	if !known {
 		return p, errors.New("云盘未配置，请先通过 rclone 配置。")
 	}
-	if strings.ContainsAny(p.Path, "\x00\r\n") {
-		return p, errors.New("目录路径不得含控制字符。")
+	path, err := normalizeRemotePath(p.Path)
+	if err != nil {
+		return p, err
 	}
-	p.Path = strings.TrimSpace(strings.ReplaceAll(p.Path, "\\", "/"))
+	p.Path = path
 	p.Drive = strings.ToUpper(strings.TrimSpace(p.Drive))
 	if len(p.Drive) == 1 {
 		p.Drive += ":"
@@ -81,7 +81,7 @@ func mountParams(p Profile) map[string]any {
 	if !p.ReadOnly {
 		cacheMode = "writes"
 	}
-	return map[string]any{"fs": p.Remote + ":" + p.Path, "mountPoint": p.Drive, "mountType": "mount",
+	return map[string]any{"fs": p.Remote + ":" + p.Path, "mountPoint": p.Drive,
 		"mountOpt": map[string]any{"NetworkMode": p.Network},
 		"vfsOpt":   map[string]any{"ReadOnly": p.ReadOnly, "CacheMode": cacheMode, "CacheMaxSize": fmt.Sprintf("%dG", p.CacheGiB), "WriteBack": "5s"}}
 }
@@ -156,18 +156,19 @@ func (c *client) Call(ctx context.Context, method string, p map[string]any, out 
 }
 
 type Engine struct {
-	Binary  string
-	Config  string
-	Cache   string
-	mu      sync.Mutex
-	process *exec.Cmd
-	rc      *client
-	done    chan struct{}
-	active  map[string]Profile
+	Binary      string
+	Config      string
+	Cache       string
+	mu          sync.Mutex
+	process     *exec.Cmd
+	rc          *client
+	done        chan struct{}
+	active      map[string]Profile
+	mountPoints map[string]string
 }
 
 func NewEngine(bin, config, cache string) *Engine {
-	return &Engine{Binary: bin, Config: config, Cache: cache, active: map[string]Profile{}}
+	return &Engine{Binary: bin, Config: config, Cache: cache, active: map[string]Profile{}, mountPoints: map[string]string{}}
 }
 func (e *Engine) EnsureDirs() error {
 	if e.Binary == "" {
@@ -292,8 +293,17 @@ func (e *Engine) Mount(ctx context.Context, p Profile) error {
 			}
 		}
 	}
+	// Windows registers a different implementation than Linux. Let rclone select
+	// its documented default instead of hard-coding "mount".
+	var types struct {
+		MountTypes []string `json:"mountTypes"`
+	}
+	if err := e.rc.Call(ctx, "mount/types", nil, &types); err != nil || len(types.MountTypes) == 0 {
+		return errors.New("rclone 未报告可用的挂载组件，请核对 WinFsp 安装。")
+	}
 	// Track immediately so that a timed-out request can be reconciled rather than silently abandoned.
 	e.active[p.Drive] = p
+	e.mountPoints[p.Drive] = p.Drive
 	var out struct {
 		MountPoint string `json:"mountPoint"`
 	}
@@ -302,11 +312,15 @@ func (e *Engine) Mount(ctx context.Context, p Profile) error {
 		// Definitive API errors leave no successful mount; network/timeouts could hide a late success.
 		if strings.Contains(err.Error(), "HTTP ") {
 			delete(e.active, p.Drive)
+			delete(e.mountPoints, p.Drive)
 		}
 		return err
 	}
-	if out.MountPoint != "" && strings.ToUpper(out.MountPoint) != p.Drive {
+	if out.MountPoint != "" && normalizedDrive(out.MountPoint) != p.Drive {
 		return errors.New("挂载引擎返回了不同盘符，暂不认定成功，请检查状态。")
+	}
+	if out.MountPoint != "" {
+		e.mountPoints[p.Drive] = out.MountPoint
 	}
 	return nil
 }
@@ -349,10 +363,27 @@ func (e *Engine) Unmount(ctx context.Context, drive string) error {
 	if err := checkSafeUnmount(ctx, e.rc, p); err != nil {
 		return err
 	}
-	if err := e.rc.Call(ctx, "mount/unmount", map[string]any{"mountPoint": drive}, nil); err != nil {
-		return err
+	point := e.mountPoints[drive]
+	if point == "" {
+		point = drive
+	}
+	if err := e.rc.Call(ctx, "mount/unmount", map[string]any{"mountPoint": point}, nil); err != nil {
+		// Timeout may have left a pending record rather than an actual mount. Only
+		// clear it if the authenticated engine confirms no such mount and the letter is unoccupied.
+		var list struct {
+			MountPoints []string `json:"mountPoints"`
+		}
+		if e.rc.Call(ctx, "mount/listmounts", nil, &list) != nil || occupied(drive) {
+			return err
+		}
+		for _, x := range list.MountPoints {
+			if normalizedDrive(x) == drive {
+				return err
+			}
+		}
 	}
 	delete(e.active, drive)
+	delete(e.mountPoints, drive)
 	return nil
 }
 func (e *Engine) Profiles() []Profile {
@@ -391,28 +422,44 @@ func (e *Engine) Close(ctx context.Context) error {
 	}
 }
 
+func normalizedDrive(s string) string {
+	return strings.ToUpper(strings.TrimRight(strings.TrimSpace(s), "\\/"))
+}
+
 func validateDAV(name, endpoint string) error {
 	if !validName(name) {
 		return errors.New("请输入有效且唯一的云盘名称。")
 	}
-	u, err := url.Parse(endpoint)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" {
-		return errors.New("请输入服务商提供的 HTTPS WebDAV 地址（不含账号密码或查询参数）。")
-	}
-	return nil
+	_, err := normalizeDAV(DAVGeneric, endpoint)
+	return err
 }
 func (e *Engine) CreateDAV(ctx context.Context, name, endpoint, user, pass string) error {
-	if err := validateDAV(name, endpoint); err != nil {
+	return e.ConfigureDAV(ctx, DAVGeneric, name, endpoint, user, pass, false)
+}
+func (e *Engine) ConfigureDAV(ctx context.Context, preset DAVPreset, name, endpoint, user, pass string, replace bool) error {
+	if !validName(name) {
+		return errors.New("请输入有效且唯一的云盘名称。")
+	}
+	endpoint, err := normalizeDAV(preset, endpoint)
+	if err != nil {
 		return err
 	}
 	rs, err := e.Remotes(ctx)
 	if err != nil {
 		return err
 	}
+	known := false
 	for _, n := range rs {
 		if strings.EqualFold(n, name) {
-			return errors.New("此名称已存在，不会覆盖。")
+			known = true
+			break
 		}
+	}
+	if known && !replace {
+		return errors.New("此名称已存在，不会覆盖。")
+	}
+	if replace && !known {
+		return errors.New("该云盘已不存在，请刷新。")
 	}
 	if err = e.Start(ctx); err != nil {
 		return err
@@ -422,9 +469,77 @@ func (e *Engine) CreateDAV(ctx context.Context, name, endpoint, user, pass strin
 	if len(e.active) > 0 {
 		return errors.New("先完成当前挂载的安全卸载。")
 	}
-	err = e.rc.Call(ctx, "config/create", map[string]any{"name": name, "type": "webdav", "parameters": map[string]string{"url": endpoint, "vendor": "other", "user": user, "pass": pass}, "opt": map[string]any{"obscure": true, "nonInteractive": true, "noOutput": true}}, nil)
-	if err != nil {
+	method := "config/create"
+	params := map[string]any{"name": name, "type": "webdav", "parameters": map[string]string{"url": endpoint, "vendor": "other", "user": user, "pass": pass}, "opt": map[string]any{"obscure": true, "nonInteractive": true, "noOutput": true}}
+	if replace {
+		method = "config/update"
+		delete(params, "type")
+	}
+	if err = e.rc.Call(ctx, method, params, nil); err != nil {
 		return errors.New("WebDAV 配置保存未确认；请刷新核对，不会尝试登录其他服务。")
+	}
+	return nil
+}
+func (e *Engine) DeleteRemote(ctx context.Context, name string) error {
+	if !validName(name) {
+		return errors.New("请选择有效云盘。")
+	}
+	remotes, err := e.Remotes(ctx)
+	if err != nil {
+		return err
+	}
+	found := false
+	for _, n := range remotes {
+		if n == name {
+			found = true
+		}
+	}
+	if !found {
+		return errors.New("配置已不存在。")
+	}
+	if err = e.Start(ctx); err != nil {
+		return err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if len(e.active) > 0 {
+		return errors.New("请先安全卸载所有当前挂载。")
+	}
+	if err = e.rc.Call(ctx, "config/delete", map[string]any{"name": name}, nil); err != nil {
+		return errors.New("本地配置删除未确认，请刷新。")
+	}
+	return nil
+}
+func (e *Engine) TestSavedRemote(ctx context.Context, name string) error {
+	if !validName(name) {
+		return errors.New("请选择已配置云盘。")
+	}
+	rs, err := e.Remotes(ctx)
+	if err != nil {
+		return err
+	}
+	found := false
+	for _, n := range rs {
+		if n == name {
+			found = true
+		}
+	}
+	if !found {
+		return errors.New("未找到云盘配置。")
+	}
+	if err = e.Start(ctx); err != nil {
+		return err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	// Query root metadata only; decode only IsDir rather than displaying file names.
+	var result struct {
+		Item *struct {
+			IsDir bool `json:"IsDir"`
+		} `json:"item"`
+	}
+	if err = e.rc.Call(ctx, "operations/stat", map[string]any{"fs": name + ":", "remote": ""}, &result); err != nil || result.Item == nil || !result.Item.IsDir {
+		return errors.New("连接未确认，请检查授权、网络或该服务是否支持目录状态查询。")
 	}
 	return nil
 }
@@ -449,4 +564,75 @@ func matchesSHA256(path, expected string) bool {
 		return false
 	}
 	return fmt.Sprintf("%x", h.Sum(nil)) == strings.ToLower(expected)
+}
+
+func normalizeRemotePath(raw string) (string, error) {
+	if strings.ContainsAny(raw, "\x00\r\n") {
+		return "", errors.New("目录路径不得含控制字符。")
+	}
+	path := strings.Trim(strings.TrimSpace(strings.ReplaceAll(raw, "\\", "/")), "/")
+	if path == "" {
+		return "", nil
+	}
+	for _, seg := range strings.Split(path, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return "", errors.New("请选择云盘内的相对目录，禁止空段或上级跳转。")
+		}
+	}
+	return path, nil
+}
+func (e *Engine) BrowseDirs(ctx context.Context, name, rawPath string) ([]string, error) {
+	if !validName(name) {
+		return nil, errors.New("请选择已配置云盘。")
+	}
+	path, err := normalizeRemotePath(rawPath)
+	if err != nil {
+		return nil, err
+	}
+	rs, err := e.Remotes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	found := false
+	for _, n := range rs {
+		if n == name {
+			found = true
+		}
+	}
+	if !found {
+		return nil, errors.New("云盘配置不存在。")
+	}
+	if err = e.Start(ctx); err != nil {
+		return nil, err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var result struct {
+		List []struct {
+			Name  string `json:"Name"`
+			IsDir bool   `json:"IsDir"`
+		} `json:"list"`
+	}
+	if err = e.rc.Call(ctx, "operations/list", map[string]any{"fs": name + ":", "remote": path, "opt": map[string]any{"dirsOnly": true, "recurse": false, "noMimeType": true, "noModTime": true}}, &result); err != nil {
+		return nil, errors.New("目录读取未确认，请检查连接与读取权限。")
+	}
+	if len(result.List) > 1000 {
+		return nil, errors.New("当前目录过大；请在目录栏输入已知相对路径。")
+	}
+	dirs := []string{}
+	seen := map[string]bool{}
+	for _, x := range result.List {
+		if !x.IsDir {
+			continue
+		}
+		if x.Name == "" || x.Name == "." || x.Name == ".." || strings.ContainsAny(x.Name, "/\\\x00\r\n") {
+			return nil, errors.New("目录名称无法安全解析。")
+		}
+		if !seen[x.Name] {
+			dirs = append(dirs, x.Name)
+			seen[x.Name] = true
+		}
+	}
+	sort.Strings(dirs)
+	return dirs, nil
 }

@@ -1,4 +1,4 @@
-param([string]$Version='1.0.2')
+param([string]$Version='1.0.3')
 $ErrorActionPreference='Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 if($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid semantic release version' }
@@ -34,8 +34,8 @@ $actual=(Get-Item $exe).VersionInfo.FileVersion
 if ($actual -notin @($Version, "$Version.0")) { throw "Executable version metadata mismatch: $actual" }
 $package=Join-Path $dist 'package'
 New-Item -ItemType Directory -Force -Path $package | Out-Null
-$files=@('README.md','CHANGELOG.md','Help.html','Install.cmd','Install.ps1','Uninstall.ps1','THIRD_PARTY.txt','LICENSE','NOTICE','rclone-COPYING.txt','GO-LICENSES.txt','Get-Rclone.cmd','Get-Rclone.ps1')
-foreach($file in $files) {Copy-Item -LiteralPath $file -Destination (Join-Path $package $file) -Force}
+$files=@('README.md','CHANGELOG.md','Help.html','ConfigurationGuide.png','Install.cmd','Install.ps1','Uninstall.ps1','THIRD_PARTY.txt','LICENSE','NOTICE','rclone-COPYING.txt','GO-LICENSES.txt','Get-Rclone.cmd','Get-Rclone.ps1')
+foreach($file in $files) {if($file -eq 'ConfigurationGuide.png'){Copy-Item -LiteralPath assets/ConfigurationGuide.png -Destination (Join-Path $package $file) -Force}else{Copy-Item -LiteralPath $file -Destination (Join-Path $package $file) -Force}}
 Copy-Item -LiteralPath $exe -Destination (Join-Path $package 'CloudMount.exe') -Force
 Copy-Item -LiteralPath assets/CloudMount.ico -Destination (Join-Path $package 'CloudMount.ico') -Force
 $names=@($files+@('CloudMount.exe','CloudMount.ico')) | Sort-Object

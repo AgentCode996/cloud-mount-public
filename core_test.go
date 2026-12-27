@@ -42,6 +42,9 @@ func TestMountModes(t *testing.T) {
 	for _, n := range []bool{false, true} {
 		p := Profile{Remote: "demo", Drive: "Z:", Network: n, ReadOnly: true, CacheGiB: 5}
 		m := mountParams(p)
+		if _, exists := m["mountType"]; exists {
+			t.Fatal("must not hard-code platform mount type")
+		}
 		if m["mountOpt"].(map[string]any)["NetworkMode"] != n || m["vfsOpt"].(map[string]any)["ReadOnly"] != true {
 			t.Fatal(m)
 		}
@@ -81,8 +84,15 @@ func TestLiveRclone(t *testing.T) {
 		t.Skip("verified local rclone binary required")
 	}
 	d := t.TempDir()
+	fixture := filepath.Join(d, "fixture")
+	if err := os.MkdirAll(filepath.Join(fixture, "sub"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fixture, "plain.txt"), []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	cfg := filepath.Join(d, "rclone.conf")
-	if e := os.WriteFile(cfg, []byte("[demo]\ntype = local\n"), 0600); e != nil {
+	if e := os.WriteFile(cfg, []byte("[demo]\ntype = alias\nremote = "+fixture+"\n"), 0600); e != nil {
 		t.Fatal(e)
 	}
 	e := NewEngine(bin, cfg, filepath.Join(d, "cache"))
@@ -101,6 +111,16 @@ func TestLiveRclone(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Log("real rclone authenticated mount/listmounts:", out)
+	if err = e.TestSavedRemote(ctx, "demo"); err != nil {
+		t.Fatal(err)
+	}
+	dirs, err := e.BrowseDirs(ctx, "demo", "")
+	if err != nil || len(dirs) != 1 || dirs[0] != "sub" {
+		t.Fatalf("unexpected dirs %v %v", dirs, err)
+	}
+	if _, err = e.BrowseDirs(ctx, "demo", "../"); err == nil {
+		t.Fatal("path traversal accepted")
+	}
 	if err = e.CreateDAV(ctx, "davtest", "https://example.invalid/dav", "dummy-user", "dummy-password-123"); err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +135,20 @@ func TestLiveRclone(t *testing.T) {
 	if e.CreateDAV(ctx, "davtest", "https://example.invalid", "dummy", "dummy") == nil {
 		t.Fatal("duplicate remote overwritten")
 	}
-
+	if err = e.ConfigureDAV(ctx, DAVOpenList, "davtest", "http://127.0.0.1:5244", "dummy-user", "dummy-replacement-pass", true); err != nil {
+		t.Fatal("actual config/update:", err)
+	}
+	content, err = os.ReadFile(cfg)
+	if err != nil || !strings.Contains(string(content), "http://127.0.0.1:5244/dav/") || strings.Contains(string(content), "dummy-replacement-pass") {
+		t.Fatal("update failed or password plaintext")
+	}
+	if err = e.DeleteRemote(ctx, "davtest"); err != nil {
+		t.Fatal("actual config/delete:", err)
+	}
+	r, err = e.Remotes(ctx)
+	if err != nil || len(r) != 1 || r[0] != "demo" {
+		t.Fatal("unexpected remotes after removal", r, err)
+	}
 	if err = e.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -143,5 +176,11 @@ func TestEngineSHA256(t *testing.T) {
 	}
 	if matchesSHA256(p, strings.Repeat("0", 64)) || matchesSHA256("", expected) || matchesSHA256(p+".missing", expected) {
 		t.Fatal("invalid engine checksum or path accepted")
+	}
+}
+
+func TestDrivePointNormalization(t *testing.T) {
+	if normalizedDrive("w:\\") != "W:" || normalizedDrive("x:") != "X:" {
+		t.Fatal("normalization failed")
 	}
 }

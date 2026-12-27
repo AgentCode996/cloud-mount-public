@@ -15,7 +15,7 @@ foreach($lnk in @((Join-Path $desktop 'CloudMount.lnk'),(Join-Path $group 'Cloud
 }
 if((Test-Path -LiteralPath $group) -and !(Get-ChildItem -LiteralPath $group -Force)){Remove-Item -LiteralPath $group}
 Remove-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CloudMount' -Force -ErrorAction SilentlyContinue
-foreach($file in @('CloudMount.exe','CloudMount.ico','Help.html','README.md','CHANGELOG.md','THIRD_PARTY.txt','LICENSE','NOTICE','rclone-COPYING.txt','GO-LICENSES.txt','Get-Rclone.cmd','Get-Rclone.ps1','Install.cmd','Install.ps1','SHA256SUMS.txt','Uninstall.ps1')){
+foreach($file in @('CloudMount.exe','CloudMount.ico','Help.html','ConfigurationGuide.png','README.md','CHANGELOG.md','THIRD_PARTY.txt','LICENSE','NOTICE','rclone-COPYING.txt','GO-LICENSES.txt','Get-Rclone.cmd','Get-Rclone.ps1','Install.cmd','Install.ps1','SHA256SUMS.txt','Uninstall.ps1')){
  $f=Join-Path $target $file;if(Test-Path -LiteralPath $f){Remove-Item -LiteralPath $f -Force}
 }
 if((Test-Path -LiteralPath $target) -and !(Get-ChildItem -LiteralPath $target -Force)){Remove-Item -LiteralPath $target}

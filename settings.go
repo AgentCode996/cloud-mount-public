@@ -17,9 +17,15 @@ import (
 	"time"
 )
 
+type DAVMeta struct {
+	Preset   DAVPreset `json:"preset"`
+	Endpoint string    `json:"endpoint"`
+}
+
 type Settings struct {
-	UpdateURL string   `json:"update_url,omitempty"`
-	AutoMount *Profile `json:"login_readonly_mount,omitempty"`
+	DAV       map[string]DAVMeta `json:"managed_dav,omitempty"`
+	UpdateURL string             `json:"update_url,omitempty"`
+	AutoMount *Profile           `json:"login_readonly_mount,omitempty"`
 }
 
 func loadSettings(path string) (Settings, error) {

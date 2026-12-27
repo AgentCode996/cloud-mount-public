@@ -60,7 +60,7 @@ jobs:
           $body=Get-Content CHANGELOG.md -Raw
           $pattern='(?ms)^## '+[regex]::Escape($version)+'\b.*?(?=^## |\z)'
           if($body -notmatch $pattern){throw 'Release changelog missing'}
-          $notes=$Matches[0] + "`n`n安装：解压后运行 Install.cmd；需要单独获取已核验的官方 rclone 1.76.1（Get-Rclone.cmd 或预下载官方 ZIP）及 WinFsp 驱动；本发行包不再分发 rclone.exe。Windows 云端运行自检通过；真实网盘和个人电脑挂载待用户实测。下载后请核对 SHA-256；项目自有部分遵循 PolyForm Noncommercial 1.0.0，商用另行授权，第三方许可不变。`n"
+          $notes=$Matches[0] + "`n`n安装：解压后运行 Install.cmd；需要单独获取已核验的官方 rclone 1.76.1（Get-Rclone.cmd 或预下载官方 ZIP）及 WinFsp 驱动；本发行包不再分发 rclone.exe。Windows 云端运行自检通过；真实 WinFsp 挂载与 OpenList 服务仍待用户实测，不宣称已完成实机验收。下载后请核对 SHA-256；项目自有部分遵循 PolyForm Noncommercial 1.0.0，商用另行授权，第三方许可不变。`n"
           [IO.File]::WriteAllText((Join-Path (Get-Location) 'release-notes.md'),$notes,(New-Object Text.UTF8Encoding($false)))
           gh release view "$version" --repo "$env:GITHUB_REPOSITORY" 2>$null
           if($LASTEXITCODE -eq 0){throw 'Release already exists; refusing overwrite'}

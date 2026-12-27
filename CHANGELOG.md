@@ -1,4 +1,11 @@
 # 更新历史
+## v1.0.3 Windows 挂载修复与 OpenList 配置向导
+- 修复实机发现的错误硬编码 mountType；使用 rclone 平台注册实现、查询支持类型，规范化及记录实际挂载点。
+- 添加 OpenList/坚果云/通用 HTTPS 预设，OpenList 支持回环 HTTP 与远程 HTTPS、自动补 /dav/、管理页和官方文档；连接检测禁止跳转，只读 Depth:0。
+- 添加本机配置管理、新增/编辑/删除确认、根目录连接检查、只读子目录选择、可写缓存容量、会话操作记录和图文手册。
+- 云端12项回归和 Windows 交叉编译通过；真实 Windows 修复后的挂载仍需重连验收，独立显式 opt-in Engine smoke test 已准备。
+- 仍为公共非商业许可版本，不含 OpenList AGPL 源码/二进制、未提供未授权专用网盘接口。
+
 ## v1.0.2 公共源码首版
 - 独立公开稳定源码，项目自有部分使用未修改的 PolyForm Noncommercial 1.0.0；非商业按许可使用，商业另行授权。
 - 附项目版权 NOTICE 和 LICENSE，第三方组件保留原许可。
