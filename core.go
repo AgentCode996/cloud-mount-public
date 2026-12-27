@@ -1,0 +1,452 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+)
+
+const Version = "1.0.2"
+const Product = "CloudMount 云盘挂载"
+
+type Profile struct {
+	Remote   string
+	Path     string
+	Drive    string
+	Network  bool
+	ReadOnly bool
+	CacheGiB int
+}
+
+func validateProfile(p Profile, remotes []string) (Profile, error) {
+	p.Remote = strings.TrimSuffix(strings.TrimSpace(p.Remote), ":")
+	if !validName(p.Remote) {
+		return p, errors.New("请选择已配置的云盘。")
+	}
+	known := false
+	for _, r := range remotes {
+		if strings.TrimSuffix(r, ":") == p.Remote {
+			known = true
+		}
+	}
+	if !known {
+		return p, errors.New("云盘未配置，请先通过 rclone 配置。")
+	}
+	if strings.ContainsAny(p.Path, "\x00\r\n") {
+		return p, errors.New("目录路径不得含控制字符。")
+	}
+	p.Path = strings.TrimSpace(strings.ReplaceAll(p.Path, "\\", "/"))
+	p.Drive = strings.ToUpper(strings.TrimSpace(p.Drive))
+	if len(p.Drive) == 1 {
+		p.Drive += ":"
+	}
+	if len(p.Drive) != 2 || p.Drive[0] < 'D' || p.Drive[0] > 'Z' || p.Drive[1] != ':' {
+		return p, errors.New("请选择 D: 到 Z: 的有效盘符。")
+	}
+	if p.CacheGiB < 1 || p.CacheGiB > 100 {
+		p.CacheGiB = 5
+	}
+	return p, nil
+}
+func validName(s string) bool {
+	if len(s) == 0 || len(s) > 120 || strings.HasPrefix(s, "-") || strings.TrimSpace(s) != s {
+		return false
+	}
+	for _, r := range s {
+		if !(unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("._- ", r)) {
+			return false
+		}
+	}
+	return true
+}
+func mountParams(p Profile) map[string]any {
+	cacheMode := "off"
+	if !p.ReadOnly {
+		cacheMode = "writes"
+	}
+	return map[string]any{"fs": p.Remote + ":" + p.Path, "mountPoint": p.Drive, "mountType": "mount",
+		"mountOpt": map[string]any{"NetworkMode": p.Network},
+		"vfsOpt":   map[string]any{"ReadOnly": p.ReadOnly, "CacheMode": cacheMode, "CacheMaxSize": fmt.Sprintf("%dG", p.CacheGiB), "WriteBack": "5s"}}
+}
+func parseRemotes(b []byte) []string {
+	result := []string{}
+	seen := map[string]bool{}
+	for _, s := range strings.Split(string(b), "\n") {
+		s = strings.TrimSpace(s)
+		if !strings.HasSuffix(s, ":") {
+			continue
+		}
+		s = strings.TrimSuffix(s, ":")
+		if validName(s) && !seen[s] {
+			result = append(result, s)
+			seen[s] = true
+		}
+	}
+	sort.Strings(result)
+	return result
+}
+func safeEnv(extra map[string]string) []string {
+	env := []string{}
+	for _, s := range os.Environ() {
+		key := strings.ToUpper(strings.SplitN(s, "=", 2)[0])
+		if strings.HasPrefix(key, "RCLONE_RC_") {
+			continue
+		}
+		if _, ok := extra[key]; !ok {
+			env = append(env, s)
+		}
+	}
+	for k, v := range extra {
+		env = append(env, k+"="+v)
+	}
+	return env
+}
+
+type RC interface {
+	Call(context.Context, string, map[string]any, any) error
+}
+type client struct {
+	endpoint string
+	user     string
+	password string
+	http     *http.Client
+}
+
+func (c *client) Call(ctx context.Context, method string, p map[string]any, out any) error {
+	b, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint+"/"+method, bytes.NewReader(b))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.SetBasicAuth(c.user, c.password)
+	res, err := c.http.Do(req)
+	if err != nil {
+		return errors.New("本地挂载引擎没有响应。")
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		return fmt.Errorf("挂载引擎返回错误（HTTP %d）；请检查云盘登录、目录、盘符或 WinFsp 组件。", res.StatusCode)
+	}
+	if out == nil {
+		_, err = io.Copy(io.Discard, res.Body)
+		return err
+	}
+	return json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(out)
+}
+
+type Engine struct {
+	Binary  string
+	Config  string
+	Cache   string
+	mu      sync.Mutex
+	process *exec.Cmd
+	rc      *client
+	done    chan struct{}
+	active  map[string]Profile
+}
+
+func NewEngine(bin, config, cache string) *Engine {
+	return &Engine{Binary: bin, Config: config, Cache: cache, active: map[string]Profile{}}
+}
+func (e *Engine) EnsureDirs() error {
+	if e.Binary == "" {
+		return errors.New("未找到已校验的官方 rclone 1.76.1。请按组件说明获取，再重启本工具。")
+	}
+	for _, p := range []string{filepath.Dir(e.Config), e.Cache} {
+		if err := os.MkdirAll(p, 0700); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+func (e *Engine) Remotes(ctx context.Context) ([]string, error) {
+	if err := e.EnsureDirs(); err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, e.Binary, "listremotes", "--config", e.Config)
+	configureChild(cmd, false)
+	cmd.Env = safeEnv(nil)
+	b, err := cmd.Output()
+	if err != nil {
+		return nil, errors.New("无法读取云盘列表。请检查配置、引擎版本，若配置已加密需在 rclone 中完成解锁。")
+	}
+	return parseRemotes(b), nil
+}
+func randomSecret() (string, error) {
+	b := make([]byte, 32)
+	_, e := rand.Read(b)
+	return hex.EncodeToString(b), e
+}
+func (e *Engine) Start(ctx context.Context) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.rc != nil {
+		select {
+		case <-e.done:
+			e.rc = nil
+			e.process = nil
+		default:
+			return nil
+		}
+	}
+	if err := e.EnsureDirs(); err != nil {
+		return err
+	}
+	if len(e.active) > 0 {
+		return errors.New("上一挂载引擎已停止，但仍有挂载记录。请关闭占用盘符的程序、重启本工具并核对盘符。")
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	addr := l.Addr().String()
+	l.Close()
+	pw, err := randomSecret()
+	if err != nil {
+		return err
+	}
+	c := &client{endpoint: "http://" + addr, user: "cloudmount", password: pw, http: &http.Client{Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("禁止本地控制器重定向") }}}
+	cmd := exec.Command(e.Binary, "rcd", "--config", e.Config, "--cache-dir", e.Cache, "--rc-addr", addr, "--rc-user", "cloudmount", "--log-level", "ERROR")
+	cmd.Env = safeEnv(map[string]string{"RCLONE_RC_PASS": pw})
+	configureChild(cmd, false)
+	if err := cmd.Start(); err != nil {
+		return errors.New("无法启动 rclone 挂载引擎。")
+	}
+	done := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(done) }()
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	timeout := time.NewTimer(15 * time.Second)
+	defer timeout.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			_ = cmd.Process.Kill()
+			return ctx.Err()
+		case <-done:
+			return errors.New("挂载引擎启动失败；可能存在加密配置或 WinFsp 安装问题。")
+		case <-timeout.C:
+			_ = cmd.Process.Kill()
+			return errors.New("等待挂载引擎超时。")
+		case <-ticker.C:
+			callctx, cancel := context.WithTimeout(ctx, 600*time.Millisecond)
+			var got struct {
+				PID int `json:"pid"`
+			}
+			err := c.Call(callctx, "core/pid", map[string]any{}, &got)
+			cancel()
+			if err == nil && got.PID == cmd.Process.Pid {
+				e.rc = c
+				e.done = done
+				e.process = cmd
+				return nil
+			}
+		}
+	}
+}
+func (e *Engine) Mount(ctx context.Context, p Profile) error {
+	remotes, err := e.Remotes(ctx)
+	if err != nil {
+		return err
+	}
+	p, err = validateProfile(p, remotes)
+	if err != nil {
+		return err
+	}
+	if occupied(p.Drive) {
+		return errors.New("此盘符已被占用，请选择其他盘符。")
+	}
+	if err = e.Start(ctx); err != nil {
+		return err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if _, ok := e.active[p.Drive]; ok {
+		return errors.New("此盘符已经由本工具挂载。")
+	}
+	if !p.ReadOnly {
+		for _, a := range e.active {
+			if a.Remote == p.Remote && !a.ReadOnly {
+				return errors.New("同一云盘已有可写挂载，为保护写缓存请先卸载该盘符。")
+			}
+		}
+	}
+	// Track immediately so that a timed-out request can be reconciled rather than silently abandoned.
+	e.active[p.Drive] = p
+	var out struct {
+		MountPoint string `json:"mountPoint"`
+	}
+	err = e.rc.Call(ctx, "mount/mount", mountParams(p), &out)
+	if err != nil {
+		// Definitive API errors leave no successful mount; network/timeouts could hide a late success.
+		if strings.Contains(err.Error(), "HTTP ") {
+			delete(e.active, p.Drive)
+		}
+		return err
+	}
+	if out.MountPoint != "" && strings.ToUpper(out.MountPoint) != p.Drive {
+		return errors.New("挂载引擎返回了不同盘符，暂不认定成功，请检查状态。")
+	}
+	return nil
+}
+
+type VFSStats struct {
+	InUse     int `json:"inUse"`
+	DiskCache *struct {
+		UploadsInProgress int `json:"uploadsInProgress"`
+		UploadsQueued     int `json:"uploadsQueued"`
+		ErroredFiles      int `json:"erroredFiles"`
+	} `json:"diskCache"`
+}
+
+func checkSafeUnmount(ctx context.Context, rc RC, p Profile) error {
+	if p.ReadOnly {
+		return nil
+	}
+	var s VFSStats
+	if err := rc.Call(ctx, "vfs/stats", map[string]any{"fs": p.Remote + ":" + p.Path}, &s); err != nil {
+		return errors.New("无法确认待上传文件状态，没有卸载。请稍后再试。")
+	}
+	if s.DiskCache == nil {
+		return errors.New("无法核实写缓存，请先等待所有写入完成。")
+	}
+	if s.DiskCache.UploadsInProgress > 0 || s.DiskCache.UploadsQueued > 0 || s.DiskCache.ErroredFiles > 0 {
+		return fmt.Errorf("写缓存仍有待上传 %d、上传中 %d 或错误 %d 的文件，已拒绝卸载。请等待上传成功。", s.DiskCache.UploadsQueued, s.DiskCache.UploadsInProgress, s.DiskCache.ErroredFiles)
+	}
+	return nil
+}
+func (e *Engine) Unmount(ctx context.Context, drive string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	p, ok := e.active[drive]
+	if !ok {
+		return errors.New("只能卸载本工具创建的盘符。")
+	}
+	if e.rc == nil {
+		return errors.New("挂载引擎不可用，没有强制卸载。")
+	}
+	if err := checkSafeUnmount(ctx, e.rc, p); err != nil {
+		return err
+	}
+	if err := e.rc.Call(ctx, "mount/unmount", map[string]any{"mountPoint": drive}, nil); err != nil {
+		return err
+	}
+	delete(e.active, drive)
+	return nil
+}
+func (e *Engine) Profiles() []Profile {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	p := []Profile{}
+	for _, a := range e.active {
+		p = append(p, a)
+	}
+	sort.Slice(p, func(i, j int) bool { return p[i].Drive < p[j].Drive })
+	return p
+}
+func (e *Engine) Close(ctx context.Context) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if len(e.active) > 0 {
+		return errors.New("仍有挂载盘符，请先卸载。")
+	}
+	if e.rc == nil {
+		return nil
+	}
+	select {
+	case <-e.done:
+		e.rc = nil
+		return nil
+	default:
+	}
+	// Quit only after all app-owned mounts were successfully unmounted.
+	_ = e.rc.Call(ctx, "core/quit", map[string]any{}, nil)
+	select {
+	case <-e.done:
+		e.rc = nil
+		return nil
+	case <-ctx.Done():
+		return errors.New("挂载引擎尚未退出，请重试。")
+	}
+}
+
+func validateDAV(name, endpoint string) error {
+	if !validName(name) {
+		return errors.New("请输入有效且唯一的云盘名称。")
+	}
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" {
+		return errors.New("请输入服务商提供的 HTTPS WebDAV 地址（不含账号密码或查询参数）。")
+	}
+	return nil
+}
+func (e *Engine) CreateDAV(ctx context.Context, name, endpoint, user, pass string) error {
+	if err := validateDAV(name, endpoint); err != nil {
+		return err
+	}
+	rs, err := e.Remotes(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range rs {
+		if strings.EqualFold(n, name) {
+			return errors.New("此名称已存在，不会覆盖。")
+		}
+	}
+	if err = e.Start(ctx); err != nil {
+		return err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if len(e.active) > 0 {
+		return errors.New("先完成当前挂载的安全卸载。")
+	}
+	err = e.rc.Call(ctx, "config/create", map[string]any{"name": name, "type": "webdav", "parameters": map[string]string{"url": endpoint, "vendor": "other", "user": user, "pass": pass}, "opt": map[string]any{"obscure": true, "nonInteractive": true, "noOutput": true}}, nil)
+	if err != nil {
+		return errors.New("WebDAV 配置保存未确认；请刷新核对，不会尝试登录其他服务。")
+	}
+	return nil
+}
+
+const officialEngineSHA256 = "a85e45ea173c71fba29698c784a2af6173a3baafc522e67b409c3de6c4ad80c7"
+
+func matchesSHA256(path, expected string) bool {
+	if path == "" {
+		return false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	h := sha256.New()
+	if _, err = io.Copy(h, f); err != nil {
+		return false
+	}
+	return fmt.Sprintf("%x", h.Sum(nil)) == strings.ToLower(expected)
+}

@@ -1,0 +1,8 @@
+rclone 1.76.1 — MIT License, https://rclone.org/ .
+Official Windows x64 ZIP: https://downloads.rclone.org/v1.76.1/rclone-v1.76.1-windows-amd64.zip
+Official SHA256SUMS: https://downloads.rclone.org/v1.76.1/SHA256SUMS
+Windows ZIP verified SHA256: dd427474e0cdb8bf1461c742340c893f153ec7bede92e5c1c80659248ec1dfa8
+Linux test ZIP verified SHA256: 76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31
+MIT license included as rclone-COPYING.txt. The CloudMount v1.0.1 distribution no longer redistributes rclone.exe. Users obtain the original official ZIP themselves using Get-Rclone.cmd or a predownloaded archive; after verification CloudMount launches this fixed official binary. Extracted Windows exe SHA-256: a85e45ea173c71fba29698c784a2af6173a3baafc522e67b409c3de6c4ad80c7. Source: https://github.com/rclone/rclone/tree/v1.76.1
+Go 1.27.5 runtime and standard-library vendored x/crypto, x/net, x/sys, x/text notices are provided in GO-LICENSES.txt from the official Go tree. go-winres v0.3.3 is a build-time generator only, not distributed as executable.
+WinFsp is not bundled; obtain official installer at https://winfsp.dev/rel/ .

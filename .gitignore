@@ -1,0 +1,28 @@
+# Generated binaries, packages and verified third-party engine
+/dist/
+/third_party/
+/.cache/
+/build/
+/.rclone/
+*.exe
+*.zip
+*.part
+*.syso
+
+# Local configuration and authentication material
+/preferences.json
+/rclone.conf
+/config/
+/cache/
+/updates/
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+*.log
+*.tmp
+*.local
+.DS_Store
+Thumbs.db
