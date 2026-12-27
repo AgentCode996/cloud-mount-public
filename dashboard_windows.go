@@ -48,6 +48,7 @@ func (g *gui) dashboard() {
 	g.button("刷新云盘", 750, 490, 200, 42, idRefresh)
 	g.button("浏览所选云盘", 210, 546, 240, 43, idNavFiles)
 	g.button("配置盘符挂载", 466, 546, 240, 43, idNavMount)
+	g.button("SMB / S3 / 其他", 720, 546, 230, 43, idProtocol)
 	g.page = 1
 	g.heading("盘符挂载", "固定盘与网络盘 · 只读默认 · 安全卸载保护")
 	g.label("云盘", 210, 126, 145, 26)
@@ -70,21 +71,30 @@ func (g *gui) dashboard() {
 	g.button("打开资源管理器", 210, 564, 220, 43, idOpen)
 	g.button("安全卸载", 440, 564, 200, 43, idUnmount)
 	g.page = 2
-	g.heading("文件浏览", "只读目录元数据 · 不下载内容 · 使用挂载盘进行文件操作。")
+	g.heading("文件浏览", "文件浏览与传输 · 云端写操作必须单独确认。")
 	g.fileRemote = g.label("未选云盘", 210, 124, 740, 26)
 	g.filePath = g.control("EDIT", "", wsBorder|wsTabstop|0x80, 210, 160, 590, 33, 714)
 	g.button("读取目录", 810, 160, 140, 33, idReadFiles)
-	g.fileList = g.control("LISTBOX", "", wsBorder|wsTabstop|wsVScroll|0x101, 210, 211, 740, 320, idFileList)
-	g.button("上一级", 210, 546, 130, 43, idFileUp)
-	g.button("进入文件夹", 350, 546, 180, 43, idFileOpen)
-	g.button("挂载当前目录", 540, 546, 220, 43, idFileMount)
+	g.fileList = g.control("LISTBOX", "", wsBorder|wsTabstop|wsVScroll|0x101, 210, 211, 740, 250, idFileList)
+	g.button("上传文件", 210, 476, 170, 36, idUpload)
+	g.button("下载所选", 390, 476, 180, 36, idDownload)
+	g.button("新建目录", 580, 476, 170, 36, idNewFolder)
+	g.button("删除所选文件", 760, 476, 190, 36, idDeleteFile)
+	g.button("上一级", 210, 546, 100, 43, idFileUp)
+	g.button("进入目录", 320, 546, 125, 43, idFileOpen)
+	g.button("挂载目录", 455, 546, 140, 43, idFileMount)
+	g.button("跨云复制", 605, 546, 150, 43, idCrossCopy)
+	g.button("移动 / 改名", 765, 546, 185, 43, idMoveFile)
 	g.page = 3
-	g.heading("传输与缓存", "官方 rclone RC 实时快照。手动刷新，不启动额外传输；累计值非总进度。")
+	g.heading("传输与缓存", "单文件顺序传输队列 · 失败可重试 · 挂载缓存状态独立查看。")
 	g.statsSummary = g.label("尚未获取统计。", 210, 122, 740, 68)
-	g.statsList = g.control("LISTBOX", "", wsBorder|wsTabstop|wsVScroll|0x100, 210, 200, 740, 250, 715)
-	g.button("刷新引擎状态", 210, 466, 210, 43, idStats)
-	g.button("最近操作记录", 432, 466, 210, 43, idLog)
-	g.label("写缓存仍有任务或错误时，程序会拒绝卸载。", 210, 526, 740, 40)
+	g.statsList = g.control("LISTBOX", "", wsBorder|wsTabstop|wsVScroll|0x100, 210, 200, 740, 112, 715)
+	g.transferList = g.control("LISTBOX", "", wsBorder|wsTabstop|wsVScroll|0x101, 210, 328, 740, 170, 727)
+	g.button("刷新引擎状态", 210, 510, 180, 38, idStats)
+	g.button("刷新任务", 400, 510, 145, 38, idTransferRefresh)
+	g.button("重试失败", 555, 510, 155, 38, idRetry)
+	g.button("最近操作记录", 720, 510, 230, 38, idLog)
+	g.label("写缓存仍有任务或错误时，程序会拒绝卸载。", 210, 560, 740, 40)
 	g.page = 4
 	g.heading("设置与帮助", "本机配置 · 当前版本 v"+Version+" · 更新来源由你确认")
 	g.startup = g.control("BUTTON", "Windows 登录时启动本工具", 0x3|wsTabstop, 210, 132, 400, 34, idStartup)
@@ -132,12 +142,16 @@ func (g *gui) showPage(i int) {
 		}
 	}
 	g.page = i
+	if i == 3 && g.transferQueue != nil {
+		g.refreshTransfers()
+	}
 	if i == 2 {
 		r := comboText(g.remote)
 		if r != g.browseRemote {
 			g.browseRemote = r
 			g.browsePath = ""
 			g.entries = nil
+			g.browseLoaded = false
 			set(g.filePath, "")
 			send(g.fileList, lbReset, 0, 0)
 		}
@@ -165,7 +179,11 @@ func (g *gui) syncAccounts(rem []string, prev string) {
 				n++
 			}
 		}
-		send(g.accountList, lbAdd, 0, ptr(fmt.Sprintf("%s    |    %s    |    %d 个挂载", name, typ, n)))
+		state := g.accountStates[name]
+		if state == "" {
+			state = "未检测"
+		}
+		send(g.accountList, lbAdd, 0, ptr(fmt.Sprintf("%s  |  %s  |  %d 个挂载  |  %s", name, typ, n, state)))
 	}
 	for i, n := range rem {
 		if n == prev || prev == "" && i == 0 {
@@ -196,8 +214,12 @@ func (g *gui) accountTest() {
 		e := g.engine.TestSavedRemote(ctx, name)
 		return func() {
 			if e != nil {
+				g.accountStates[name] = "连接未确认"
+				g.syncAccounts(g.remoteNames, name)
 				g.fail(e)
 			} else {
+				g.accountStates[name] = "根目录可读"
+				g.syncAccounts(g.remoteNames, name)
 				set(g.status, "根目录可读；未验证写权限。")
 			}
 		}
@@ -224,6 +246,7 @@ func (g *gui) readFiles(raw string) {
 				return
 			}
 			g.browsePath = path
+			g.browseLoaded = true
 			g.entries = entries
 			set(g.filePath, path)
 			send(g.fileList, lbReset, 0, 0)

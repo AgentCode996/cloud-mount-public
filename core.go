@@ -22,7 +22,7 @@ import (
 	"unicode"
 )
 
-const Version = "2.0.0"
+const Version = "2.1.0"
 const Product = "CloudMount 云盘挂载"
 
 type Profile struct {

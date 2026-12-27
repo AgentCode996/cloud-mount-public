@@ -88,3 +88,22 @@ func TestHTTPSRelease(t *testing.T) {
 		t.Fatal("accepted HTTP")
 	}
 }
+func TestMultipleRestoreProfiles(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "prefs.json")
+	s := Settings{AutoMounts: []Profile{{Remote: "demo", Drive: "W:", ReadOnly: true}, {Remote: "other", Drive: "X:", ReadOnly: true, Network: true}}}
+	if e := saveSettings(p, s); e != nil {
+		t.Fatal(e)
+	}
+	r, e := loadSettings(p)
+	if e != nil || len(r.restores()) != 2 || !r.restores()[1].Network {
+		t.Fatal(r, e)
+	}
+	s.AutoMounts = append(s.AutoMounts, Profile{Remote: "demo", Drive: "Y:", ReadOnly: false})
+	if e = saveSettings(p, s); e == nil {
+		t.Fatal("write restore accepted")
+	}
+	s.AutoMounts[2] = Profile{Remote: "demo", Drive: "W:", ReadOnly: true}
+	if e = saveSettings(p, s); e == nil {
+		t.Fatal("duplicate restore accepted")
+	}
+}

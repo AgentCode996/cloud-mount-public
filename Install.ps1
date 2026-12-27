@@ -36,7 +36,7 @@ foreach ($lnk in @((Join-Path $desktop 'CloudMount.lnk'),(Join-Path $group 'Clou
 }
 $key='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CloudMount'
 New-Item -Path $key -Force|Out-Null
-$props=@{DisplayName='CloudMount';DisplayVersion='2.0.0';Publisher='CloudMount';InstallLocation=$target;DisplayIcon=(Join-Path $target 'CloudMount.ico');UninstallString=('powershell.exe -NoProfile -File "'+(Join-Path $target 'Uninstall.ps1')+'"')}
+$props=@{DisplayName='CloudMount';DisplayVersion='2.1.0';Publisher='CloudMount';InstallLocation=$target;DisplayIcon=(Join-Path $target 'CloudMount.ico');UninstallString=('powershell.exe -NoProfile -File "'+(Join-Path $target 'Uninstall.ps1')+'"')}
 foreach($name in $props.Keys) {New-ItemProperty -Path $key -Name $name -Value $props[$name] -PropertyType String -Force|Out-Null}
 New-ItemProperty -Path $key -Name NoModify -Value 1 -PropertyType DWord -Force|Out-Null
 Write-Host "Installed: $target"

@@ -23,10 +23,11 @@ type DAVMeta struct {
 }
 
 type Settings struct {
-	Theme     string             `json:"theme,omitempty"`
-	DAV       map[string]DAVMeta `json:"managed_dav,omitempty"`
-	UpdateURL string             `json:"update_url,omitempty"`
-	AutoMount *Profile           `json:"login_readonly_mount,omitempty"`
+	Theme      string             `json:"theme,omitempty"`
+	DAV        map[string]DAVMeta `json:"managed_dav,omitempty"`
+	UpdateURL  string             `json:"update_url,omitempty"`
+	AutoMount  *Profile           `json:"login_readonly_mount,omitempty"`
+	AutoMounts []Profile          `json:"login_readonly_mounts,omitempty"`
 }
 
 func loadSettings(path string) (Settings, error) {
@@ -45,6 +46,7 @@ func loadSettings(path string) (Settings, error) {
 	if s.AutoMount != nil && !s.AutoMount.ReadOnly {
 		s.AutoMount = nil
 	}
+	s.AutoMounts = filterRestores(s.AutoMounts)
 	if s.Theme != "light" && s.Theme != "dark" {
 		s.Theme = ""
 	}
@@ -53,6 +55,9 @@ func loadSettings(path string) (Settings, error) {
 func saveSettings(path string, s Settings) error {
 	if s.AutoMount != nil && !s.AutoMount.ReadOnly {
 		return errors.New("自动恢复仅允许只读云盘。")
+	}
+	if len(filterRestores(s.AutoMounts)) != len(s.AutoMounts) {
+		return errors.New("自动恢复仅允许不同盘符的合法只读配置。")
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
@@ -225,4 +230,28 @@ func downloadRelease(ctx context.Context, c *http.Client, m ReleaseManifest, dir
 		return "", e
 	}
 	return filename, nil
+}
+
+func filterRestores(in []Profile) []Profile {
+	out := []Profile{}
+	seen := map[string]bool{}
+	for _, p := range in {
+		if !p.ReadOnly || len(out) >= 20 {
+			continue
+		}
+		v, e := validateProfile(p, []string{p.Remote})
+		if e != nil || seen[v.Drive] {
+			continue
+		}
+		seen[v.Drive] = true
+		out = append(out, v)
+	}
+	return out
+}
+func (s Settings) restores() []Profile {
+	p := append([]Profile(nil), s.AutoMounts...)
+	if s.AutoMount != nil {
+		p = append(p, *s.AutoMount)
+	}
+	return filterRestores(p)
 }

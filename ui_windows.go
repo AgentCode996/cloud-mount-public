@@ -189,6 +189,11 @@ type gui struct {
 	entries                                                                       []CloudEntry
 	themeChoice, themeBrush, themeControlBrush                                    uintptr
 	dark                                                                          bool
+	transferQueue                                                                 *TransferQueue
+	transferList                                                                  uintptr
+	transferJobs                                                                  []TransferJob
+	browseLoaded                                                                  bool
+	accountStates                                                                 map[string]string
 }
 
 var app *gui
@@ -302,6 +307,10 @@ func (g *gui) refreshSelect(prev string) {
 	})
 }
 func (g *gui) configure() {
+	if g.transferQueue != nil && g.transferQueue.Busy() {
+		say(g.win, Product, "传输尚未完成，暂不能修改账号配置。", 0x40)
+		return
+	}
 	if len(g.engine.Profiles()) > 0 {
 		say(g.win, Product, "请先卸载当前挂载，再修改账号配置。", 0x30)
 		return
@@ -327,6 +336,10 @@ func (g *gui) configure() {
 	})
 }
 func (g *gui) mount() {
+	if g.transferQueue != nil && g.transferQueue.Busy() {
+		say(g.win, Product, "传输尚未完成，请先等待传输队列结束。", 0x40)
+		return
+	}
 	cache, _ := strconv.Atoi(comboText(g.cacheChoice))
 	if cache < 1 {
 		cache = 5
@@ -404,6 +417,10 @@ func (g *gui) openDrive() {
 	}
 }
 func (g *gui) close() {
+	if g.transferQueue != nil && g.transferQueue.Busy() {
+		say(g.win, Product, "传输尚未完成，请等待队列空闲。", 0x40)
+		return
+	}
 	if g.busy {
 		say(g.win, Product, "当前操作尚未完成，请稍候。", 0x40)
 		return
@@ -457,6 +474,11 @@ func wndProc(h, m, w, l uintptr) uintptr {
 			if g.settings.Theme == "" {
 				g.applyTheme()
 			}
+		case 0x113: // WM_TIMER: update the local queue only; no network polling.
+			if g.page == 3 && g.transferQueue != nil && !g.busy {
+				g.refreshTransfers()
+			}
+			return 0
 		case wmApp:
 			select {
 			case fn := <-g.results:
@@ -495,6 +517,24 @@ func wndProc(h, m, w, l uintptr) uintptr {
 				}
 			case idStats:
 				g.statsRefresh()
+			case idUpload:
+				g.uploadFile()
+			case idDownload:
+				g.downloadFile()
+			case idNewFolder:
+				g.folderPrompt()
+			case idDeleteFile:
+				g.deleteFile()
+			case idTransferRefresh:
+				g.refreshTransfers()
+			case idRetry:
+				g.retryTransfer()
+			case idProtocol:
+				g.protocolDialog()
+			case idCrossCopy:
+				g.crossCopy()
+			case idMoveFile:
+				g.moveFile()
 			case idTheme:
 				if (w>>16)&0xffff == 1 {
 					g.saveTheme()
@@ -619,6 +659,8 @@ func main() {
 		icon, _, _ = pIcon.Call(0, 32512)
 	}
 	g := &gui{inst: inst, scale: 96, engine: NewEngine(bin, filepath.Join(data, "config", "rclone.conf"), filepath.Join(data, "cache")), results: make(chan func(), 4), dir: dir, exe: exe}
+	g.transferQueue = NewTransferQueue(g.engine)
+	g.accountStates = map[string]string{}
 	g.settingsPath = filepath.Join(data, "preferences.json")
 	g.settings, _ = loadSettings(g.settingsPath)
 	app = g
@@ -651,11 +693,12 @@ func main() {
 		_ = os.RemoveAll(data)
 		os.Exit(code)
 	}
+	u32.NewProc("SetTimer").Call(hwnd, 1, 2000, 0)
 	pShow.Call(hwnd, 1)
 	pUpdate.Call(hwnd)
 	if bin == "" {
 		set(g.status, "请按组件说明单独获取已校验的官方 rclone，再重启。")
-	} else if len(os.Args) > 1 && os.Args[1] == "--login" && startupEnabled(exe) && g.settings.AutoMount != nil {
+	} else if len(os.Args) > 1 && os.Args[1] == "--login" && startupEnabled(exe) && len(g.settings.restores()) > 0 {
 		g.restoreLogin()
 	} else {
 		g.refresh()
@@ -749,6 +792,10 @@ func updateDAVForm(reset bool) {
 }
 func (g *gui) davDialog() { g.davDialogEdit("", DAVMeta{Preset: DAVOpenList}) }
 func (g *gui) davDialogEdit(name string, meta DAVMeta) {
+	if g.transferQueue != nil && g.transferQueue.Busy() {
+		say(g.win, Product, "传输尚未完成，暂不能修改账号配置。", 0x40)
+		return
+	}
 	if len(g.engine.Profiles()) > 0 {
 		say(g.win, Product, "请先安全卸载当前盘符再修改配置。", 0x30)
 		return
@@ -946,6 +993,10 @@ var manageNames []string
 var manageRegistered bool
 
 func (g *gui) manageRemotes() {
+	if g.transferQueue != nil && g.transferQueue.Busy() {
+		say(g.win, Product, "传输尚未完成，暂不能修改账号配置。", 0x40)
+		return
+	}
 	g.task("正在读取云盘配置列表…", func() func() {
 		ctx, c := context.WithTimeout(context.Background(), 15*time.Second)
 		defer c()
@@ -1076,6 +1127,13 @@ func manageProc(h, m, w, l uintptr) uintptr {
 						return
 					}
 					delete(g.settings.DAV, name)
+					saved := []Profile{}
+					for _, p := range g.settings.AutoMounts {
+						if p.Remote != name {
+							saved = append(saved, p)
+						}
+					}
+					g.settings.AutoMounts = saved
 					if g.settings.AutoMount != nil && g.settings.AutoMount.Remote == name {
 						g.settings.AutoMount = nil
 					}
@@ -1093,46 +1151,53 @@ func manageProc(h, m, w, l uintptr) uintptr {
 	return r
 }
 func (g *gui) showRestore() {
-	p := g.settings.AutoMount
-	if p == nil {
-		set(g.restoreButton, "登录恢复：未设置（点击设置）")
-	} else {
-		set(g.restoreButton, "登录恢复： "+p.Drive+" "+p.Remote+"（只读；点击取消）")
-	}
+	p := g.settings.restores()
+	set(g.restoreButton, fmt.Sprintf("登录恢复：%d 个只读挂载（点击管理）", len(p)))
 }
 func (g *gui) configureRestore() {
-	if g.settings.AutoMount != nil {
-		if say(g.win, Product, "取消已保存的登录自动恢复？不会卸载当前挂载。", 0x34) != 6 {
-			return
-		}
-		n := g.settings
-		n.AutoMount = nil
-		if err := saveSettings(g.settingsPath, n); err != nil {
-			g.fail(err)
-			return
-		}
-		g.settings = n
-		g.showRestore()
-		return
-	}
-	if !startupEnabled(g.exe) {
-		say(g.win, Product, "请先勾选 Windows 登录时启动本工具。", 0x30)
-		return
-	}
+	saved := g.settings.restores()
 	p, ok := g.chosen()
-	if !ok || !occupied(p.Drive) {
-		say(g.win, Product, "请先成功挂载并选择一个盘符。", 0x30)
+	if len(saved) > 0 {
+		var lines []string
+		for _, v := range saved {
+			lines = append(lines, v.Drive+" "+v.Remote+":"+v.Path)
+		}
+		r := say(g.win, "登录恢复管理", "现有只读恢复：\n"+strings.Join(lines, "\n")+"\n\n是：保存盘符页当前选中的只读挂载；否：清空全部（需再次确认）；取消：保持原状。", 0x33)
+		if r == 7 {
+			if say(g.win, "确认取消全部恢复", "仅取消登录恢复，不卸载当前挂载。继续？", 0x34) != 6 {
+				return
+			}
+			n := g.settings
+			n.AutoMount = nil
+			n.AutoMounts = nil
+			if err := saveSettings(g.settingsPath, n); err != nil {
+				g.fail(err)
+				return
+			}
+			g.settings = n
+			g.showRestore()
+			return
+		}
+		if r != 6 {
+			return
+		}
+	}
+	if !startupEnabled(g.exe) || !ok || !occupied(p.Drive) || !p.ReadOnly {
+		say(g.win, Product, "先开启登录启动，在盘符页成功挂载并选中只读盘符。", 0x30)
 		return
 	}
-	if !p.ReadOnly {
-		say(g.win, Product, "为避免开机时意外上传、覆盖、删除文件，自动恢复仅支持只读挂载。", 0x30)
-		return
-	}
-	if say(g.win, Product, "今后 Windows 登录时自动连接 "+p.Remote+":"+p.Path+" 至 "+p.Drive+"（只读）。仅限此已授权配置，遇盘符冲突会跳过。确定启用？", 0x34) != 6 {
+	if say(g.win, "确认添加只读恢复", "今后登录尝试恢复 "+p.Drive+" "+p.Remote+":"+p.Path+"，盘符冲突会跳过。继续？", 0x34) != 6 {
 		return
 	}
 	n := g.settings
-	n.AutoMount = &p
+	n.AutoMount = nil
+	n.AutoMounts = []Profile{}
+	for _, v := range saved {
+		if v.Drive != p.Drive {
+			n.AutoMounts = append(n.AutoMounts, v)
+		}
+	}
+	n.AutoMounts = append(n.AutoMounts, p)
 	if err := saveSettings(g.settingsPath, n); err != nil {
 		g.fail(err)
 		return
@@ -1141,22 +1206,28 @@ func (g *gui) configureRestore() {
 	g.showRestore()
 }
 func (g *gui) restoreLogin() {
-	p := g.settings.AutoMount
-	if p == nil || !p.ReadOnly || !driverPresent() {
+	saved := g.settings.restores()
+	if len(saved) == 0 || !driverPresent() {
 		g.refresh()
 		return
 	}
-	g.task("正在恢复已授权的只读挂载…", func() func() {
-		ctx, c := context.WithTimeout(context.Background(), 90*time.Second)
-		defer c()
-		e := g.engine.Mount(ctx, *p)
+	g.task("正在逐项恢复已授权的只读盘符…", func() func() {
+		good := 0
+		var failed []string
+		for _, p := range saved {
+			ctx, c := context.WithTimeout(context.Background(), 90*time.Second)
+			err := g.engine.Mount(ctx, p)
+			c()
+			if err != nil {
+				failed = append(failed, p.Drive)
+			} else {
+				good++
+			}
+		}
 		return func() {
 			g.refreshProfiles()
-			if e != nil {
-				g.fail(e)
-			} else {
-				g.refresh()
-			}
+			set(g.status, fmt.Sprintf("恢复成功 %d 个；失败/冲突 %s。", good, strings.Join(failed, ",")))
+			g.refresh()
 		}
 	})
 }
