@@ -1,4 +1,4 @@
-# CloudMount 云盘挂载 2.2.0 · 功能开发候选
+# CloudMount 云盘挂载 2.2.1 · 安装器修复候选
 Windows 10/11 x64 桌面工具。把**已获授权的**云盘通过官方 rclone 后端挂载为本地固定盘或本地网络盘。需先安装 WinFsp 官方驱动。默认只读，避免误删；可写模式需确认，使用写缓存并检查待上传队列后才允许卸载。
 
 正式公开源码：[AgentCode996/cloud-mount](https://github.com/AgentCode996/cloud-mount)；问题反馈：[Issues](https://github.com/AgentCode996/cloud-mount/issues)。公开源码仓库并非自动更新服务，默认更新源仍未配置。
@@ -10,6 +10,10 @@ Windows 10/11 x64 桌面工具。把**已获授权的**云盘通过官方 rclone
 超出该许可的商业使用须另行征得权利人授权。请通过 [CloudMount Windows 正式公开仓库](https://github.com/AgentCode996/cloud-mount) 联系并安排私下沟通；不要在公开问题区提交商业敏感资料或账户凭据。第三方文件继续受各自原许可约束，项目许可证不取代第三方许可证。本段只作说明，许可权利和条件以 LICENSE 原文为准。
 
 本仓库是基于已维护稳定版本重新整理的独立公共源码快照。早期私有版本、旧发行包及不完整的第三方再分发资产不在这里。公开版支持已获授权的 OpenList 独立服务、坚果云及通用 HTTPS WebDAV，也保留 rclone 的其他官方配置方式。仍不提供 UC、迅雷、夸克、百度、光鸭专用直连；rclone 独立由官方获取。
+
+## 2.2.1 · 原生安装与卸载修复
+
+修复 2.2.0 在 Windows 执行策略禁止 PowerShell 脚本时无法安装的问题。Setup.exe 采用原生 Go 安装文件事务、Windows COM 快捷方式和 HKCU 卸载入口；不会启动 PowerShell、调整系统策略或要求关闭保护。原生 Uninstall.exe 同样无需脚本，保留账户、任务历史、缓存与独立 rclone。首装没有独立 rclone 时明确提示，请按官方组件说明获取。升级前必须安全卸载并退出原程序。安装错误按阶段记录于本机 CloudMount 日志。`--self-test` 只校验内嵌包；`--test-install <绝对隔离目录>` 和 `--test-uninstall <同目录>` 用于独立回归，目录名必须以 CloudMount-InstallTest- 开头，不修改正式快捷方式或注册表。
 
 ## 2.2.0 · 账户向导、目录传输、持久任务及双击安装
 
@@ -91,6 +95,6 @@ v1.0.3 使用云端 Linux 的真实同版 rclone RC 验证配置创建、修改�
 
 ## 开发与正式发行
 仓库仅包含源代码、图标、文档和构建脚本；不包含 rclone 二进制、用户配置、账号令牌和本地产物。Windows x64 构建使用 Go 1.27.5，从 rclone 官方下载地址拉取固定版本并核对 SHA-256 仅用于测试；发行 ZIP 不含该二进制。GO-LICENSES.txt 包含 Go 1.27.5 运行时和 Windows 构建所用 vendored 库的官方许可声明，THIRD_PARTY.txt 记录依赖来源。
-- Windows 开发环境：安装 Go 1.27.5 后执行 `./scripts/Build-Windows.ps1 -Version 2.2.0`。
+- Windows 开发环境：安装 Go 1.27.5 后执行 `./scripts/Build-Windows.ps1 -Version 2.2.1`。
 - GitHub Actions：main、PR、标签和手动触发只在临时运行器构建、测试、自检、压缩并核对 SHA-256；不会上传安装包或自动建立 Release。公开二进制需权利人另行明确授权后手动发布。
 - 私有 GitHub 仓库的 Release 不等于公开更新源：更新客户端目前仅支持可直接访问的可信 HTTPS JSON 清单与 ZIP，未内嵌 GitHub 令牌。用户尚未授权更新服务时，不配置更新源。

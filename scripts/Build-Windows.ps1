@@ -1,4 +1,4 @@
-param([string]$Version='2.2.0')
+param([string]$Version='2.2.1')
 $ErrorActionPreference='Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 if($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid semantic release version' }
@@ -34,13 +34,19 @@ $p=Start-Process -FilePath $exe -ArgumentList '--ui-self-test' -WindowStyle Hidd
 if ($p.ExitCode -ne 0) { throw "Native dashboard self-test failed: $($p.ExitCode)" }
 $actual=(Get-Item $exe).VersionInfo.FileVersion
 if ($actual -notin @($Version, "$Version.0")) { throw "Executable version metadata mismatch: $actual" }
+$uninstall=Join-Path $dist 'Uninstall.exe'
+Push-Location cmd/uninstall
+try { & go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --manifest gui --product-version $Version --file-version $Version --product-name CloudMount --file-description 'CloudMount 原生卸载程序' --original-filename Uninstall.exe --icon ../../assets/CloudMount.ico; if($LASTEXITCODE -ne 0){throw 'Uninstall resource generation failed'} } finally {Pop-Location}
+& go build -buildvcs=false -trimpath -ldflags '-s -w -H=windowsgui' -o $uninstall ./cmd/uninstall
+if($LASTEXITCODE -ne 0){throw 'Native uninstall build failed'}
 $package=Join-Path $dist 'package'
 New-Item -ItemType Directory -Force -Path $package | Out-Null
 $files=@('README.md','CHANGELOG.md','Help.html','ConfigurationGuide.png','Install.cmd','Install.ps1','Uninstall.ps1','THIRD_PARTY.txt','LICENSE','NOTICE','rclone-COPYING.txt','GO-LICENSES.txt','Get-Rclone.cmd','Get-Rclone.ps1')
 foreach($file in $files) {if($file -eq 'ConfigurationGuide.png'){Copy-Item -LiteralPath assets/ConfigurationGuide.png -Destination (Join-Path $package $file) -Force}else{Copy-Item -LiteralPath $file -Destination (Join-Path $package $file) -Force}}
 Copy-Item -LiteralPath $exe -Destination (Join-Path $package 'CloudMount.exe') -Force
+Copy-Item -LiteralPath $uninstall -Destination (Join-Path $package 'Uninstall.exe') -Force
 Copy-Item -LiteralPath assets/CloudMount.ico -Destination (Join-Path $package 'CloudMount.ico') -Force
-$names=@($files+@('CloudMount.exe','CloudMount.ico')) | Sort-Object
+$names=@($files+@('CloudMount.exe','CloudMount.ico','Uninstall.exe')) | Sort-Object
 $checksums=foreach($file in $names) { "$( (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $package $file)).Hash.ToLowerInvariant() )  $file" }
 [IO.File]::WriteAllLines((Join-Path $package 'SHA256SUMS.txt'),$checksums,(New-Object Text.UTF8Encoding($false)))
 $zip=Join-Path $dist "CloudMount-v$Version-win64.zip"

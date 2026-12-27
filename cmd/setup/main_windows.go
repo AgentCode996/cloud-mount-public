@@ -5,18 +5,16 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"cloudmount/internal/installwin"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
-	"syscall"
-	"unsafe"
 )
 
 //go:embed distribution.zip
@@ -24,7 +22,7 @@ var payload []byte
 
 //go:embed distribution.sha256
 var expected string
-var names = []string{"CloudMount.exe", "CloudMount.ico", "Help.html", "ConfigurationGuide.png", "README.md", "CHANGELOG.md", "THIRD_PARTY.txt", "LICENSE", "NOTICE", "rclone-COPYING.txt", "GO-LICENSES.txt", "Get-Rclone.cmd", "Get-Rclone.ps1", "Install.cmd", "Install.ps1", "Uninstall.ps1", "SHA256SUMS.txt"}
+var names = []string{"CloudMount.exe", "CloudMount.ico", "Help.html", "ConfigurationGuide.png", "README.md", "CHANGELOG.md", "THIRD_PARTY.txt", "LICENSE", "NOTICE", "rclone-COPYING.txt", "GO-LICENSES.txt", "Get-Rclone.cmd", "Get-Rclone.ps1", "Install.cmd", "Install.ps1", "Uninstall.ps1", "Uninstall.exe", "SHA256SUMS.txt"}
 
 func verify() (map[string][]byte, error) {
 	h := sha256.Sum256(payload)
@@ -82,46 +80,84 @@ func verify() (map[string][]byte, error) {
 	}
 	return out, nil
 }
-func say(text string, flags uintptr) uintptr {
-	t, _ := syscall.UTF16PtrFromString(text)
-	title, _ := syscall.UTF16PtrFromString("CloudMount 安装向导")
-	v, _, _ := syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(t)), uintptr(unsafe.Pointer(title)), flags)
-	return v
-}
 func main() {
+	runtime.LockOSThread()
 	files, err := verify()
 	if err != nil {
-		if len(os.Args) > 1 && os.Args[1] == "--self-test" {
+		if len(os.Args) > 1 {
 			os.Exit(2)
 		}
-		say(err.Error(), 0x10)
+		installwin.Say("CloudMount 安装失败", err.Error(), 0x10)
 		os.Exit(2)
 	}
-	if len(os.Args) > 1 && os.Args[1] == "--self-test" {
+	if len(os.Args) == 2 && os.Args[1] == "--self-test" {
 		return
 	}
-	if say("安装或更新 CloudMount 到当前 Windows 用户。\n将创建桌面和开始菜单快捷方式，保留原账户设置、缓存与第三方组件。\n请先安全卸载已有云盘并关闭程序。不会自行下载驱动。\n继续？", 0x34) != 6 {
-		return
-	}
-	d, err := os.MkdirTemp("", "CloudMount-Setup-")
-	if err != nil {
-		say("无法创建安装临时目录。", 0x10)
-		os.Exit(3)
-	}
-	defer os.RemoveAll(d)
-	for _, n := range names {
-		if err = os.WriteFile(filepath.Join(d, n), files[n], 0600); err != nil {
-			say("安装包解压失败。", 0x10)
-			_ = os.RemoveAll(d)
+	if len(os.Args) == 3 && os.Args[1] == "--test-install" {
+		target, e := installwin.TestTarget(os.Args[2])
+		if e != nil {
 			os.Exit(3)
 		}
+		l, closeLog := installwin.TestLog(target, "setup-isolated")
+		defer closeLog()
+		if e = installwin.InstallFiles(target, files, l); e != nil {
+			l.Print(e)
+			os.Exit(4)
+		}
+		if e = installwin.TestRegister(target, l); e != nil {
+			l.Print(e)
+			os.Exit(5)
+		}
+		return
 	}
-	cmd := exec.Command("powershell.exe", "-NoProfile", "-File", filepath.Join(d, "Install.ps1"))
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
-	if err = cmd.Run(); err != nil {
-		say(fmt.Sprintf("安装未确认完成。错误：%v。\n请核对旧程序是否关闭、脚本执行策略和权限；本程序不会绕过系统策略。", err), 0x10)
-		_ = os.RemoveAll(d)
-		os.Exit(4)
+	if len(os.Args) != 1 {
+		os.Exit(2)
 	}
-	say("安装成功，已启动 CloudMount。若缺少官方 rclone / WinFsp，按程序组件指引单独安装。", 0x40)
+	if installwin.Say("CloudMount 安装向导", "安装或更新 CloudMount 到当前 Windows 用户。创建桌面与开始菜单快捷方式、卸载入口；保留账户、任务历史和缓存，不安装驱动。请先安全卸载并退出旧版。继续？", 0x34) != 6 {
+		return
+	}
+	l, closeLog, path := installwin.Log("setup")
+	defer closeLog()
+	fail := func(stage string, e error) {
+		l.Printf("%s: %v", stage, e)
+		installwin.Say("CloudMount 安装未完成", stage+"："+e.Error()+"\n日志："+path, 0x10)
+	}
+	target, e := installwin.Target()
+	if e != nil {
+		fail("读取安装目录", e)
+		return
+	}
+	release, e := installwin.Lock(target)
+	if e != nil {
+		fail("检查正在运行的程序", e)
+		return
+	}
+	locked := true
+	defer func() {
+		if locked {
+			release()
+		}
+	}()
+	if e = installwin.InstallFiles(target, files, l); e != nil {
+		fail("安装文件", e)
+		return
+	}
+	setupPath, _ := os.Executable()
+	if e = installwin.CopyAdjacentEngine(setupPath, target, l); e != nil {
+		l.Printf("Optional rclone: %v", e)
+	}
+	if e = installwin.Register(target, "2.2.1", l); e != nil {
+		fail("创建快捷方式与卸载入口（文件已安装，可重试）", e)
+		return
+	}
+	release()
+	locked = false
+	if !installwin.CheckEngine(target) {
+		installwin.Say("CloudMount 已安装", "安装成功。尚未发现独立 rclone 引擎，请按程序组件说明从官方获取；WinFsp 驱动需单独安装。", 0x40)
+	} else {
+		installwin.Say("CloudMount 已安装", "安装成功。已保留原组件、账户和缓存。", 0x40)
+	}
+	if e = installwin.Launch(filepath.Join(target, "CloudMount.exe")); e != nil {
+		fail("启动已安装程序", e)
+	}
 }
