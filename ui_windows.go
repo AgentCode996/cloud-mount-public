@@ -194,6 +194,8 @@ type gui struct {
 	transferJobs                                                                  []TransferJob
 	browseLoaded                                                                  bool
 	accountStates                                                                 map[string]string
+	openList                                                                      *OpenListManager
+	testMode                                                                      bool
 }
 
 var app *gui
@@ -302,7 +304,11 @@ func (g *gui) refreshSelect(prev string) {
 			combo(g.remote, rem, prev)
 			g.remoteNames = rem
 			g.refreshProfiles()
-			set(g.status, fmt.Sprintf("已读取 %d 个配置。首次使用请先添加云盘。", len(rem)))
+			if len(rem) == 0 {
+				set(g.status, "尚无云账户。点新增云账户，选择网盘后按官方授权流程登录；名称自动生成。")
+			} else {
+				set(g.status, fmt.Sprintf("已读取 %d 个账号。选择账号即可检查连接、浏览文件或挂载。", len(rem)))
+			}
 		}
 	})
 }
@@ -417,6 +423,10 @@ func (g *gui) openDrive() {
 	}
 }
 func (g *gui) close() {
+	if g.openList != nil && g.openList.Running() {
+		say(g.win, Product, "独立 OpenList 正在运行。请完成其后台任务、安全卸载云盘，并在新增云账户→OpenList 管理中停止服务，再退出。", 0x40)
+		return
+	}
 	if g.transferQueue != nil && g.transferQueue.Busy() {
 		say(g.win, Product, "传输尚未完成，请等待队列空闲。", 0x40)
 		return
@@ -664,6 +674,8 @@ func main() {
 	}
 	g := &gui{inst: inst, scale: 96, engine: NewEngine(bin, filepath.Join(data, "config", "rclone.conf"), filepath.Join(data, "cache")), results: make(chan func(), 4), dir: dir, exe: exe}
 	g.transferQueue = NewPersistentTransferQueue(g.engine, filepath.Join(data, "tasks.json"))
+	g.openList = NewOpenListManager(filepath.Join(data, "openlist-managed"))
+	g.testMode = uiSelfTest
 	g.accountStates = map[string]string{}
 	g.settingsPath = filepath.Join(data, "preferences.json")
 	g.settings, _ = loadSettings(g.settingsPath)
@@ -693,6 +705,9 @@ func main() {
 	g.dashboard()
 	if uiSelfTest {
 		code := g.verifyDashboard()
+		if code == 0 {
+			code = g.verifyAccountWizard()
+		}
 		pDestroy.Call(hwnd)
 		_ = os.RemoveAll(data)
 		os.Exit(code)
@@ -777,7 +792,13 @@ func updateDAVForm(reset bool) {
 	}
 	if davEditName != "" {
 		set(davName, davEditName)
+	} else if reset {
+		token, _ := randomSecret()
+		if len(token) >= 8 {
+			set(davName, textOf(davName)+"-"+token[:8])
+		}
 	}
+	pEnable.Call(davName, 0)
 	switch p {
 	case DAVOpenList:
 		set(davInfo, "先独立启动 OpenList，在其后台按官方方式添加云盘、分配用户 WebDAV 读取权限。填写 OpenList 用户账户，不是储存网盘账户；自动补 /dav/。")
@@ -829,7 +850,7 @@ func (g *gui) davDialogEdit(name string, meta DAVMeta) {
 	davProvider = g.control("COMBOBOX", "", 0x3|wsTabstop, 160, 14, 520, 150, 300)
 	combo(davProvider, davOptions, davOptions[int(meta.Preset)])
 	davInfo = g.label("", 20, 60, 660, 62)
-	g.label("显示名称", 20, 132, 125, 27)
+	g.label("账户名称（自动）", 20, 132, 125, 27)
 	davName = g.control("EDIT", "", wsBorder|wsTabstop|0x80, 160, 129, 520, 30, 301)
 	g.label("服务地址", 20, 176, 125, 27)
 	davURL = g.control("EDIT", "", wsBorder|wsTabstop|0x80, 160, 173, 520, 30, 302)
@@ -844,6 +865,10 @@ func (g *gui) davDialogEdit(name string, meta DAVMeta) {
 	davSave = g.control("BUTTON", "保存配置", wsTabstop, 447, 356, 110, 38, 401)
 	g.control("BUTTON", "取消", wsTabstop, 568, 356, 105, 38, 402)
 	updateDAVForm(true)
+	if meta.Endpoint != "" {
+		set(davURL, meta.Endpoint)
+	}
+	pEnable.Call(davName, 0)
 	if name != "" {
 		set(davName, name)
 		pEnable.Call(davName, 0)
@@ -853,8 +878,10 @@ func (g *gui) davDialogEdit(name string, meta DAVMeta) {
 	}
 	g.win = parent
 	pEnable.Call(parent, 0)
-	pShow.Call(w, 1)
-	pUpdate.Call(w)
+	if !g.testMode {
+		pShow.Call(w, 1)
+		pUpdate.Call(w)
+	}
 }
 func davClose() {
 	g := app
@@ -875,9 +902,7 @@ func davSetBusy(b bool) {
 		pEnable.Call(h, v)
 	}
 	if !b {
-		if davEditName != "" {
-			pEnable.Call(davName, 0)
-		}
+		pEnable.Call(davName, 0)
 		if currentPreset() == DAVNutstore {
 			pEnable.Call(davURL, 0)
 		}

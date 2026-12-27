@@ -38,7 +38,7 @@ func (g *gui) dashboard() {
 	g.status = g.label("状态：就绪", 210, 625, 750, 42)
 	g.page = 0
 	g.pageBuilding = true
-	g.heading("云盘概览", "统一管理已获得授权的多个云盘。添加后选择、测试连接或浏览。")
+	g.heading("云盘概览", "首次使用：点「新增云账户」→选择网盘→官方授权→选择盘符挂载。")
 	g.summary = g.label("0 个云盘 · 0 个挂载盘符", 210, 122, 720, 36)
 	send(g.summary, wmFont, g.titlefont, 1)
 	g.accountList = g.control("LISTBOX", "", wsBorder|wsTabstop|wsVScroll|0x101, 210, 170, 740, 300, idAccount)

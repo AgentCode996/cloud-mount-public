@@ -1,4 +1,4 @@
-# CloudMount 云盘挂载 2.2.1 · 安装器修复候选
+# CloudMount 云盘挂载 2.3.0 · 用户向导候选
 Windows 10/11 x64 桌面工具。把**已获授权的**云盘通过官方 rclone 后端挂载为本地固定盘或本地网络盘。需先安装 WinFsp 官方驱动。默认只读，避免误删；可写模式需确认，使用写缓存并检查待上传队列后才允许卸载。
 
 正式公开源码：[AgentCode996/cloud-mount](https://github.com/AgentCode996/cloud-mount)；问题反馈：[Issues](https://github.com/AgentCode996/cloud-mount/issues)。公开源码仓库并非自动更新服务，默认更新源仍未配置。
@@ -10,6 +10,17 @@ Windows 10/11 x64 桌面工具。把**已获授权的**云盘通过官方 rclone
 超出该许可的商业使用须另行征得权利人授权。请通过 [CloudMount Windows 正式公开仓库](https://github.com/AgentCode996/cloud-mount) 联系并安排私下沟通；不要在公开问题区提交商业敏感资料或账户凭据。第三方文件继续受各自原许可约束，项目许可证不取代第三方许可证。本段只作说明，许可权利和条件以 LICENSE 原文为准。
 
 本仓库是基于已维护稳定版本重新整理的独立公共源码快照。早期私有版本、旧发行包及不完整的第三方再分发资产不在这里。公开版支持已获授权的 OpenList 独立服务、坚果云及通用 HTTPS WebDAV，也保留 rclone 的其他官方配置方式。仍不提供 UC、迅雷、夸克、百度、光鸭专用直连；rclone 独立由官方获取。
+
+## 2.3.0 · 第一次使用：选择网盘、官方授权、挂载
+
+1. 双击原生 Setup.exe，安装后打开 CloudMount。首次需独立官方 rclone 与 WinFsp（已有组件无需重装）。原生安装器沿用已在 Windows 实机通过的 2.2.1，不依赖 PowerShell。
+2. 点「新增云账户」，选择 OneDrive、Google Drive 或 Dropbox，程序自动分配内部名称，无需输入别名。按弹出的服务商官方浏览器页面自己登录、批准授权。CloudMount 仅处理本机已认证 rclone 非交互 JSON 状态，不抓 Cookie、不读取浏览器密码、不展示令牌。6分钟未完成可取消，清理临时配置。OneDrive 若有多个驱动器需自行选择；Google rclone 共享客户端在 2026 年退役，可能需要你自己已注册的官方客户端 ID/Secret（只在确实需要时输入）；未开通的账号不会假称已连接。
+3. 完成授权后自动检查根目录；确认可读才提示连接成功，并进入挂载页，建议空闲盘符、默认只读，可自行选择目录和固定盘/网络盘；点击挂载才执行。账号配置保存不等于已经挂载。
+4. 国内云盘：新增云账户 → OpenList 聚合 → 「获取官方组件」或导入官方 ZIP（独立官方 v4.2.10，约60MB，不随 CloudMount 发布）。应用严格校验官方发行 ZIP 和解包 EXE SHA-256、仅在独立目录启动 `127.0.0.1:5244`，不得公网绑定，不启用其他监听服务。首次自设本机管理密码，账号 admin；打开管理页，按照各网盘服务商正规授权规则添加自己的存储，再分配专用 WebDAV 用户。返回 CloudMount 点击「连接已授权网盘」，地址与名称自动生成，输入 OpenList 已授权用户凭据、测试连接、保存、挂载。使用现有合法网关也可。OpenList 是独立 AGPL-3.0 程序，不嵌入或重新分发其源代码/二进制。
+5. 文件页浏览、上传、下载与复制；传输页看真实队列、缓存与失败重试。完成后安全卸载；OpenList 运行时须先确认其后台任务停止，再点停止服务。Windows 服务停止目前终止本工具启动的独立进程，不能保证未完成后台任务安全结束，请勿在传输中停止。
+
+### 已验证与待验证
+实际官方 rclone 三种 OAuth 首问题、Google 自建客户端配置选择、真实 OneDrive 本机回调监听启动/取消及临时配置清理通过；未登录或授权真实外部账号。官方 OpenList v4.2.10 Linux/Windows 发行包 SHA256 已核实，真实隔离 Linux 回环服务启动、合成 admin 登录、按官方 API 加入虚构本地存储、CloudMount WebDAV 浏览及下载字节校验、停止重启全部通过；没有任何真实云盘。Windows 新候选原生界面、官方浏览器弹出并取消、独立 OpenList Windows 服务及新版安装待实机验证。保留 2.1/2.2 已通过的 WinFsp 实机固定/网络只读及可写验证。
 
 ## 2.2.1 · 原生安装与卸载修复
 
@@ -95,6 +106,6 @@ v1.0.3 使用云端 Linux 的真实同版 rclone RC 验证配置创建、修改�
 
 ## 开发与正式发行
 仓库仅包含源代码、图标、文档和构建脚本；不包含 rclone 二进制、用户配置、账号令牌和本地产物。Windows x64 构建使用 Go 1.27.5，从 rclone 官方下载地址拉取固定版本并核对 SHA-256 仅用于测试；发行 ZIP 不含该二进制。GO-LICENSES.txt 包含 Go 1.27.5 运行时和 Windows 构建所用 vendored 库的官方许可声明，THIRD_PARTY.txt 记录依赖来源。
-- Windows 开发环境：安装 Go 1.27.5 后执行 `./scripts/Build-Windows.ps1 -Version 2.2.1`。
+- Windows 开发环境：安装 Go 1.27.5 后执行 `./scripts/Build-Windows.ps1 -Version 2.3.0`。
 - GitHub Actions：main、PR、标签和手动触发只在临时运行器构建、测试、自检、压缩并核对 SHA-256；不会上传安装包或自动建立 Release。公开二进制需权利人另行明确授权后手动发布。
 - 私有 GitHub 仓库的 Release 不等于公开更新源：更新客户端目前仅支持可直接访问的可信 HTTPS JSON 清单与 ZIP，未内嵌 GitHub 令牌。用户尚未授权更新服务时，不配置更新源。

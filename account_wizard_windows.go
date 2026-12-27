@@ -3,10 +3,7 @@
 package main
 
 import (
-	"context"
-	"fmt"
 	"syscall"
-	"time"
 	"unsafe"
 )
 
@@ -19,7 +16,7 @@ func (g *gui) accountWizard() {
 		say(g.win, Product, "先完成传输并安全卸载挂载盘。", 0x40)
 		return
 	}
-	if g.engine.Binary == "" {
+	if g.engine.Binary == "" && !g.testMode {
 		say(g.win, Product, "先按组件安装指引单独获取已验证官方 rclone。", 0x40)
 		return
 	}
@@ -51,16 +48,18 @@ func (g *gui) accountWizard() {
 	g.win = parent
 	wizardDescribe()
 	pEnable.Call(parent, 0)
-	pShow.Call(w, 1)
-	pUpdate.Call(w)
+	if !g.testMode {
+		pShow.Call(w, 1)
+		pUpdate.Call(w)
+	}
 }
 func wizardDescribe() {
 	i := int32(send(wizardList, lbGetSel, 0, 0))
 	switch i {
 	case 0:
-		set(wizardInfo, "国内服务（如夸克、迅雷、UC、百度、光鸭）并非本工具直接登录。仅连接你已获得服务商授权、独立配置的 OpenList 网关，默认本机地址。")
+		set(wizardInfo, "国内服务（如夸克、迅雷、UC、百度、光鸭）并非本工具直接登录。可一键获取并启动官方独立 OpenList（仅本机），在管理页自行完成合法授权后连接。")
 	case 1, 2, 3:
-		set(wizardInfo, "启动官方 rclone 对应后端授权流程；由你在服务商浏览器页面登录批准。不会读取浏览器 Cookie、密码或令牌，也不会代你批准登录。")
+		set(wizardInfo, "无需自己命名账户。打开服务商官方浏览器页面，由你登录批准；完成后自动检查连接。不会读取浏览器 Cookie、密码或令牌，也不会代你批准登录。")
 	case 4:
 		set(wizardInfo, "使用坚果云的第三方应用密码；不是常规登录密码。")
 	case 5:
@@ -96,7 +95,7 @@ func wizardProc(h, m, w, l uintptr) uintptr {
 			wizardClose()
 			switch i {
 			case 0:
-				app.davDialogEdit("", DAVMeta{Preset: DAVOpenList})
+				app.openListDialog()
 			case 4:
 				app.davDialogEdit("", DAVMeta{Preset: DAVNutstore})
 			case 5:
@@ -113,43 +112,31 @@ func wizardProc(h, m, w, l uintptr) uintptr {
 	r, _, _ := pDef.Call(h, m, w, l)
 	return r
 }
-func (g *gui) oauthProvider(kind, label string) {
-	g.textPrompt("新增授权账户", "为此 "+label+" 账户输入唯一配置名：", func(name string) {
-		if !validName(name) {
-			g.fail(fmt.Errorf("请输入有效配置名。"))
-			return
-		}
-		for _, n := range g.remoteNames {
-			if n == name {
-				g.fail(fmt.Errorf("配置名已存在，不覆盖。"))
-				return
-			}
-		}
-		if say(g.win, "官方账号授权", "启动官方 rclone "+kind+" 配置命令。按窗口提示自行完成服务商授权；程序不会读取浏览器 Cookie。继续？", 0x34) != 6 {
-			return
-		}
-		g.task("请在官方授权配置窗口完成登录…", func() func() {
-			ctx, c := context.WithTimeout(context.Background(), 15*time.Second)
-			defer c()
-			remotes, err := g.engine.Remotes(ctx)
-			if err != nil {
-				return func() { g.fail(err) }
-			}
-			for _, n := range remotes {
-				if n == name {
-					return func() { g.fail(fmt.Errorf("配置名已存在。")) }
-				}
-			}
-			if err = g.engine.Close(ctx); err != nil {
-				return func() { g.fail(err) }
-			}
-			err = runProviderConsole(g.engine.Binary, g.engine.Config, name, kind)
-			return func() {
-				if err != nil {
-					set(g.status, "授权未确认。请检查配置结果。")
-				}
-				g.refreshSelect(name)
-			}
-		})
-	})
+
+func (g *gui) verifyAccountWizard() int {
+	g.accountWizard()
+	if wizardWindow == 0 || wizardList == 0 || send(wizardList, 0x18b, 0, 0) != uintptr(len(wizardOptions)) {
+		return 31
+	}
+	wizardClose()
+	g.davDialogEdit("", DAVMeta{Preset: DAVOpenList, Endpoint: "http://127.0.0.1:5244"})
+	if davHwnd == 0 || textOf(davName) == "" || textOf(davURL) != "http://127.0.0.1:5244" {
+		return 32
+	}
+	r, _, _ := u32.NewProc("IsWindowEnabled").Call(davName)
+	if r != 0 {
+		return 33
+	}
+	davClose()
+	g.openListDialog()
+	if olWin == 0 || olStart == 0 || olConnect == 0 {
+		return 34
+	}
+	olCloseDialog()
+	g.oauthProvider("onedrive", "OneDrive")
+	if oauthWin == 0 || oauthChoice == 0 || oauthNext == 0 {
+		return 35
+	}
+	oauthClose()
+	return 0
 }

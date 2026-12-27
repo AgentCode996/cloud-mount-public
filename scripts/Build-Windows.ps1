@@ -1,4 +1,4 @@
-param([string]$Version='2.2.1')
+param([string]$Version='2.3.0')
 $ErrorActionPreference='Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 if($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid semantic release version' }

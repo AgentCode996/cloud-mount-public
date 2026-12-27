@@ -8,3 +8,5 @@ Go 1.27.5 runtime and standard-library vendored x/crypto, x/net, x/sys, x/text n
 WinFsp is not bundled; obtain official installer at https://winfsp.dev/rel/ .
 
 OpenList is a separately obtained user-managed server (AGPL-3.0): https://github.com/OpenListTeam/OpenList . No OpenList code, frontend assets or binary is bundled or linked into CloudMount. It is only an optional standard WebDAV endpoint.
+
+OpenList v4.2.10（独立官方组件，未包含在本项目或发行包；用户自行选择从官方发行页获取，经固定 SHA256 校验，仅作为独立进程通过标准 WebDAV 互操作）：AGPL-3.0，https://github.com/OpenListTeam/OpenList/releases/tag/v4.2.10 。
