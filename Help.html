@@ -1,11 +1,11 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>CloudMount 图文配置指南</title><style>body{font:16px/1.75 "Microsoft YaHei",sans-serif;background:#f3f7fc;color:#172f49;max-width:1120px;margin:30px auto;padding:28px;border-radius:20px;background:#fff}h1{color:#1454a9}pre{white-space:pre-wrap;font:inherit}a{color:#1454a9}img{max-width:100%;height:auto}</style><h1>CloudMount · 图文配置指南</h1><p><a href="https://openlistteam.github.io/OpenList-Docs/guide/installation/desktop">OpenList 官方安装</a> · <a href="https://openlistteam.github.io/OpenList-Docs/guide/advanced/webdav">OpenList WebDAV 权限</a> · <a href="https://help.jianguoyun.com/?p=2622">坚果云官方授权说明</a> · <a href="https://downloads.rclone.org/v1.76.1/rclone-v1.76.1-windows-amd64.zip">rclone 官方 ZIP</a> · <a href="https://winfsp.dev/rel/">WinFsp 官方驱动</a> · <a href="LICENSE">项目许可</a> · <a href="NOTICE">版权声明</a></p><img src="ConfigurationGuide.png" alt="按源码复刻的配置窗口，非 Windows 实机截图"><pre># CloudMount 云盘挂载 1.0.3
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>CloudMount 图文配置指南</title><style>body{font:16px/1.75 "Microsoft YaHei",sans-serif;background:#f3f7fc;color:#172f49;max-width:1120px;margin:30px auto;padding:28px;border-radius:20px;background:#fff}h1{color:#1454a9}pre{white-space:pre-wrap;font:inherit}a{color:#1454a9}img{max-width:100%;height:auto}</style><h1>CloudMount · 图文配置指南</h1><p>正式公开源码：<a href="https://github.com/AgentCode996/cloud-mount">CloudMount Windows</a> · <a href="https://github.com/AgentCode996/cloud-mount/issues">问题反馈</a>。公开源码不等于自动更新服务，仍须由用户配置可信 HTTPS 清单。</p><p><a href="https://openlistteam.github.io/OpenList-Docs/guide/installation/desktop">OpenList 官方安装</a> · <a href="https://openlistteam.github.io/OpenList-Docs/guide/advanced/webdav">OpenList WebDAV 权限</a> · <a href="https://help.jianguoyun.com/?p=2622">坚果云官方授权说明</a> · <a href="https://downloads.rclone.org/v1.76.1/rclone-v1.76.1-windows-amd64.zip">rclone 官方 ZIP</a> · <a href="https://winfsp.dev/rel/">WinFsp 官方驱动</a> · <a href="LICENSE">项目许可</a> · <a href="NOTICE">版权声明</a></p><img src="ConfigurationGuide.png" alt="按源码复刻的配置窗口，非 Windows 实机截图"><pre># CloudMount 云盘挂载 1.0.3
 Windows 10/11 x64 桌面工具。把**已获授权的**云盘通过官方 rclone 后端挂载为本地固定盘或本地网络盘。需先安装 WinFsp 官方驱动。默认只读，避免误删；可写模式需确认，使用写缓存并检查待上传队列后才允许卸载。
 
 ## 公开源码与许可
 
 项目自有代码、原创图标和文档版权：SimpleAI / AgentCode996（2026）。本公共源码采用未经修改的 [PolyForm Noncommercial License 1.0.0](LICENSE)，并附 [Required Notice](NOTICE)。这是限制商业用途的源码可见许可证，**不是 OSI 认可的开源许可证**。符合许可证的非商业用途可免费使用、修改和分发；个人无预期商业应用的使用以及教育、慈善、公益等组织的使用，具体以官方 LICENSE 原文的许可范围为准。
 
-超出该许可的商业使用须另行征得权利人授权。请通过 [AgentCode996 GitHub 公开组织](https://github.com/AgentCode996) 联系并安排私下沟通；不要在公开问题区提交商业敏感资料或账户凭据。第三方文件继续受各自原许可约束，项目许可证不取代第三方许可证。本段只作说明，许可权利和条件以 LICENSE 原文为准。
+超出该许可的商业使用须另行征得权利人授权。请通过 [CloudMount Windows 正式公开仓库](https://github.com/AgentCode996/cloud-mount) 联系并安排私下沟通；不要在公开问题区提交商业敏感资料或账户凭据。第三方文件继续受各自原许可约束，项目许可证不取代第三方许可证。本段只作说明，许可权利和条件以 LICENSE 原文为准。
 
 本仓库是基于已维护稳定版本重新整理的独立公共源码快照。早期私有版本、旧发行包及不完整的第三方再分发资产不在这里。公开版支持已获授权的 OpenList 独立服务、坚果云及通用 HTTPS WebDAV，也保留 rclone 的其他官方配置方式。仍不提供 UC、迅雷、夸克、百度、光鸭专用直连；rclone 独立由官方获取。
 
@@ -61,7 +61,7 @@ v1.0.3 使用云端 Linux 的真实同版 rclone RC 验证配置创建、修改�
 ## 开发与正式发行
 仓库仅包含源代码、图标、文档和构建脚本；不包含 rclone 二进制、用户配置、账号令牌和本地产物。Windows x64 构建使用 Go 1.27.5，从 rclone 官方下载地址拉取固定版本并核对 SHA-256 仅用于测试；发行 ZIP 不含该二进制。GO-LICENSES.txt 包含 Go 1.27.5 运行时和 Windows 构建所用 vendored 库的官方许可声明，THIRD_PARTY.txt 记录依赖来源。
 - Windows 开发环境：安装 Go 1.27.5 后执行 `./scripts/Build-Windows.ps1 -Version 1.0.3`。
-- GitHub Actions：main、PR 和手动触发只构建验证；推送与源码版本一致的 vX.Y.Z 标签后，自动测试、构建、自检、压缩、核对所有包内 SHA-256，最后写入对应中文发行说明并发布版本。
+- GitHub Actions：main、PR、标签和手动触发只构建测试与核验，不上传安装包、不自动发布。
 - 私有 GitHub 仓库的 Release 不等于公开更新源：更新客户端目前仅支持可直接访问的可信 HTTPS JSON 清单与 ZIP，未内嵌 GitHub 令牌。用户尚未授权更新服务时，不配置更新源。
 
 # 更新历史
