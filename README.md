@@ -1,11 +1,13 @@
 # CloudMount 云盘挂载 2.0.0 · 开发候选
 Windows 10/11 x64 桌面工具。把**已获授权的**云盘通过官方 rclone 后端挂载为本地固定盘或本地网络盘。需先安装 WinFsp 官方驱动。默认只读，避免误删；可写模式需确认，使用写缓存并检查待上传队列后才允许卸载。
 
+正式公开源码：[AgentCode996/cloud-mount](https://github.com/AgentCode996/cloud-mount)；问题反馈：[Issues](https://github.com/AgentCode996/cloud-mount/issues)。公开源码仓库并非自动更新服务，默认更新源仍未配置。
+
 ## 公开源码与许可
 
 项目自有代码、原创图标和文档版权：SimpleAI / AgentCode996（2026）。本公共源码采用未经修改的 [PolyForm Noncommercial License 1.0.0](LICENSE)，并附 [Required Notice](NOTICE)。这是限制商业用途的源码可见许可证，**不是 OSI 认可的开源许可证**。符合许可证的非商业用途可免费使用、修改和分发；个人无预期商业应用的使用以及教育、慈善、公益等组织的使用，具体以官方 LICENSE 原文的许可范围为准。
 
-超出该许可的商业使用须另行征得权利人授权。请通过 [AgentCode996 GitHub 公开组织](https://github.com/AgentCode996) 联系并安排私下沟通；不要在公开问题区提交商业敏感资料或账户凭据。第三方文件继续受各自原许可约束，项目许可证不取代第三方许可证。本段只作说明，许可权利和条件以 LICENSE 原文为准。
+超出该许可的商业使用须另行征得权利人授权。请通过 [CloudMount Windows 正式公开仓库](https://github.com/AgentCode996/cloud-mount) 联系并安排私下沟通；不要在公开问题区提交商业敏感资料或账户凭据。第三方文件继续受各自原许可约束，项目许可证不取代第三方许可证。本段只作说明，许可权利和条件以 LICENSE 原文为准。
 
 本仓库是基于已维护稳定版本重新整理的独立公共源码快照。早期私有版本、旧发行包及不完整的第三方再分发资产不在这里。公开版支持已获授权的 OpenList 独立服务、坚果云及通用 HTTPS WebDAV，也保留 rclone 的其他官方配置方式。仍不提供 UC、迅雷、夸克、百度、光鸭专用直连；rclone 独立由官方获取。
 
