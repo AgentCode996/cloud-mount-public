@@ -75,6 +75,7 @@ func (q *TransferQueue) Enqueue(req TransferRequest) (int, error) {
 	q.jobs = append(q.jobs, TransferJob{ID: q.next, Request: req, State: "等待", Total: -1})
 	if err := q.persist(); err != nil {
 		q.jobs = q.jobs[:len(q.jobs)-1]
+		q.next--
 		return 0, err
 	}
 	q.start()
@@ -130,10 +131,9 @@ func (q *TransferQueue) worker() {
 		q.jobs[idx].State = "执行中"
 		q.jobs[idx].Attempts++
 		if err := q.persist(); err != nil {
-			q.jobs[idx].State = "失败"
-			q.jobs[idx].Error = err.Error()
+			q.stopForPersistenceFailure(err)
 			q.mu.Unlock()
-			continue
+			return
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Hour)
 		q.activeID = j.ID
@@ -177,7 +177,11 @@ func (q *TransferQueue) worker() {
 		}
 		q.jobs[idx].Speed = 0
 		if err := q.persist(); err != nil {
+			q.jobs[idx].State = "中断"
 			q.jobs[idx].Error = "任务实际结果需手工核对；历史保存失败。"
+			q.stopForPersistenceFailure(err)
+			q.mu.Unlock()
+			return
 		}
 		q.mu.Unlock()
 	}

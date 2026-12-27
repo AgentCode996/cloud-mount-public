@@ -114,7 +114,9 @@ func storageProc(h, m, w, l uintptr) uintptr {
 						app.settings.DAV = map[string]DAVMeta{}
 					}
 					app.settings.DAV[name] = DAVMeta{Preset: DAVOpenList, Endpoint: endpoint}
-					_ = saveSettings(app.settingsPath, app.settings)
+					if err := saveSettings(app.settingsPath, app.settings); err != nil {
+						say(app.win, Product, "云盘已连接，但辅助配置保存失败。请保留并检查原配置。", 0x30)
+					}
 					app.refreshSelect(name)
 					app.showPage(1)
 					set(app.path, "")

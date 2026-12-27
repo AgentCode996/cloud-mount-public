@@ -177,6 +177,7 @@ type gui struct {
 	exe                                                                           string
 	settings                                                                      Settings
 	settingsPath                                                                  string
+	settingsError                                                                 string
 	restoreButton                                                                 uintptr
 	cacheChoice                                                                   uintptr
 	logs                                                                          []string
@@ -686,7 +687,11 @@ func main() {
 	g.testMode = uiSelfTest
 	g.accountStates = map[string]string{}
 	g.settingsPath = filepath.Join(data, "preferences.json")
-	g.settings, _ = loadSettings(g.settingsPath)
+	var settingsErr error
+	g.settings, settingsErr = loadSettings(g.settingsPath)
+	if settingsErr != nil {
+		g.settingsError = "原配置不可读取，已保留原文件。自动备份和恢复停用，请检查配置文件。"
+	}
 	g.engine.Limits = g.settings.Limits.effective()
 	app = g
 	dc, _, _ := pGetDC.Call(0)
@@ -727,7 +732,9 @@ func main() {
 	u32.NewProc("SetTimer").Call(hwnd, 1, 2000, 0)
 	pShow.Call(hwnd, 1)
 	pUpdate.Call(hwnd)
-	if bin == "" {
+	if g.settingsError != "" {
+		set(g.status, g.settingsError)
+	} else if bin == "" {
 		set(g.status, "请按组件说明单独获取已校验的官方 rclone，再重启。")
 	} else if len(os.Args) > 1 && os.Args[1] == "--login" && startupEnabled(exe) && len(g.settings.restores()) > 0 {
 		g.restoreLogin()

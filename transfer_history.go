@@ -3,9 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"io"
 	"os"
-	"path/filepath"
 )
 
 // Job records contain only local/account paths and status, not passwords or tokens.
@@ -13,20 +11,20 @@ import (
 func NewPersistentTransferQueue(e *Engine, path string) *TransferQueue {
 	q := NewTransferQueue(e)
 	q.historyPath = path
-	f, err := os.Open(path)
+	data, err := readBoundedFile(path, 2<<20)
 	if os.IsNotExist(err) {
 		return q
 	}
 	if err != nil {
-		q.historyError = "无法读取任务历史，暂不接受新任务。"
+		q.historyError = "无法完整读取并关闭任务历史，暂不接受新任务。"
 		return q
 	}
-	defer f.Close()
 	var jobs []TransferJob
-	if err = json.NewDecoder(io.LimitReader(f, 2<<20)).Decode(&jobs); err != nil || len(jobs) > 100 {
+	if err = json.Unmarshal(data, &jobs); err != nil || len(jobs) > 100 {
 		q.historyError = "任务历史损坏，请保持文件备份，暂不接受新任务。"
 		return q
 	}
+	recovered := false
 	seen := map[int]bool{}
 	for _, j := range jobs {
 		if j.ID < 1 || seen[j.ID] || validateTransfer(j.Request) != nil {
@@ -38,6 +36,7 @@ func NewPersistentTransferQueue(e *Engine, path string) *TransferQueue {
 			q.next = j.ID
 		}
 		if j.State == "等待" || j.State == "执行中" {
+			recovered = true
 			j.State = "中断"
 			j.Error = "程序此前退出。请核对源和目标后手动重试。"
 			j.Speed = 0
@@ -48,8 +47,10 @@ func NewPersistentTransferQueue(e *Engine, path string) *TransferQueue {
 		}
 		q.jobs = append(q.jobs, j)
 	}
-	if err = q.persist(); err != nil {
-		q.historyError = err.Error()
+	if recovered {
+		if err = q.persist(); err != nil {
+			q.historyError = err.Error()
+		}
 	}
 	return q
 }
@@ -60,28 +61,31 @@ func (q *TransferQueue) persist() error {
 	if q.historyPath == "" {
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(q.historyPath), 0700); err != nil {
-		return errors.New("任务历史目录不可写。")
-	}
-	f, err := os.CreateTemp(filepath.Dir(q.historyPath), "tasks-*.tmp")
-	if err != nil {
-		return errors.New("任务历史不可写。")
-	}
-	defer os.Remove(f.Name())
-	defer f.Close()
-	if err = json.NewEncoder(f).Encode(q.jobs); err != nil {
-		return errors.New("任务历史写入失败。")
-	}
-	if err = f.Sync(); err != nil {
-		return errors.New("任务历史同步失败。")
-	}
-	if err = f.Close(); err != nil {
-		return errors.New("任务历史保存失败。")
-	}
-	if err = os.Rename(f.Name(), q.historyPath); err != nil {
-		return errors.New("无法替换任务历史，此操作未确认。")
+	if err := atomicWriteJSON(q.historyPath, "tasks", q.jobs); err != nil {
+		return errors.New("任务历史保存未确认：" + err.Error())
 	}
 	return nil
+}
+
+// A terminal worker write failure is more dangerous than an explicit enqueue
+// failure: the target may have changed while persisted history still says
+// running. Stop all work until a fresh, successful recovery.
+func (q *TransferQueue) stopForPersistenceFailure(err error) {
+	q.historyError = "任务历史保存失败，已暂停队列。请保留原历史，检查权限/占用并重启核对。" + err.Error()
+	for i := range q.jobs {
+		j := &q.jobs[i]
+		if j.State == "等待" || j.State == "执行中" {
+			j.State = "中断"
+			j.Error = q.historyError
+			j.Speed = 0
+		}
+	}
+	q.running = false
+}
+func (q *TransferQueue) HistoryError() string {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.historyError
 }
 
 func (q *TransferQueue) ClearCompleted() error {

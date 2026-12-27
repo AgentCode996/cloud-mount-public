@@ -25,7 +25,7 @@ var backupRegistered bool
 var backupEditID string
 
 func (g *gui) scheduleBackup() {
-	if g.testMode || g.busy || g.transferQueue == nil || g.transferQueue.Busy() || backupWin != 0 || limitsWin != 0 {
+	if g.settingsError != "" || g.testMode || g.busy || g.transferQueue == nil || g.transferQueue.Busy() || backupWin != 0 || limitsWin != 0 {
 		return
 	}
 	if enabled, _, _ := u32.NewProc("IsWindowEnabled").Call(g.win); enabled == 0 {
@@ -36,15 +36,19 @@ func (g *gui) scheduleBackup() {
 		if !dueBackup(p, now, g.transferQueue.Snapshot()) {
 			continue
 		}
-		id, e := g.transferQueue.Enqueue(TransferRequest{Backup: &p})
-		if e != nil {
-			set(g.status, "定时备份未排队，需检查任务历史")
-			g.settings.BackupPlans[i].Next = now.Add(5 * time.Minute)
+		// Persist the next due time before any scheduled side effect.
+		// If settings or queue persistence fails, do not launch a duplicate.
+		g.settings.BackupPlans[i].Next = now.Add(time.Duration(p.IntervalHours) * time.Hour)
+		if e := saveSettings(g.settingsPath, g.settings); e != nil {
+			g.settings.BackupPlans[i].Next = p.Next
+			g.settingsError = "定时备份已暂停：计划保存失败，未排队。请检查权限/文件占用并重启。"
+			set(g.status, g.settingsError)
 			return
 		}
-		g.settings.BackupPlans[i].Next = now.Add(time.Duration(p.IntervalHours) * time.Hour)
-		if e = saveSettings(g.settingsPath, g.settings); e != nil {
-			set(g.status, "备份已排队，但下次时间保存失败")
+		id, e := g.transferQueue.Enqueue(TransferRequest{Backup: &p})
+		if e != nil {
+			set(g.status, "定时备份未排队，需检查任务历史并手动运行")
+			return
 		}
 		set(g.status, fmt.Sprintf("已授权定时备份任务 #%d 排队", id))
 		return

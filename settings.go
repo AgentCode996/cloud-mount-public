@@ -34,7 +34,7 @@ type Settings struct {
 
 func loadSettings(path string) (Settings, error) {
 	var s Settings
-	b, e := os.ReadFile(path)
+	b, e := readBoundedFile(path, 2<<20)
 	if os.IsNotExist(e) {
 		return s, nil
 	}
@@ -86,25 +86,17 @@ func saveSettings(path string, s Settings) error {
 		seen[p.ID] = true
 	}
 	s.Limits = s.Limits.effective()
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
+	// Refuse to overwrite an unreadable/corrupted prior configuration. A
+	// recovery or explicit repair can preserve that original separately.
+	if old, err := readBoundedFile(path, 2<<20); err == nil {
+		var prior Settings
+		if json.Unmarshal(old, &prior) != nil {
+			return errors.New("原配置无法解析，未覆盖；请保留原文件并修复")
+		}
+	} else if !os.IsNotExist(err) {
+		return errors.New("原配置无法完整读取，未覆盖")
 	}
-	f, e := os.CreateTemp(filepath.Dir(path), "settings-*.tmp")
-	if e != nil {
-		return e
-	}
-	defer os.Remove(f.Name())
-	defer f.Close()
-	if e = json.NewEncoder(f).Encode(s); e != nil {
-		return e
-	}
-	if e = f.Sync(); e != nil {
-		return e
-	}
-	if e = f.Close(); e != nil {
-		return e
-	}
-	return os.Rename(f.Name(), path)
+	return atomicWriteJSON(path, "settings", s)
 }
 
 type ReleaseManifest struct {

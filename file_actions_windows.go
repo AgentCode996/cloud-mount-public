@@ -245,6 +245,9 @@ func (g *gui) refreshTransfers() {
 		selectedID = g.transferJobs[old].ID
 	}
 	g.transferJobs = g.transferQueue.Snapshot()
+	if e := g.transferQueue.HistoryError(); e != "" && textOf(g.status) != e {
+		set(g.status, e)
+	}
 	send(g.transferList, lbReset, 0, 0)
 	for i, j := range g.transferJobs {
 		op := "下载"
