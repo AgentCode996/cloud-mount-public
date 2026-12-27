@@ -247,6 +247,7 @@ func TestWindowsWritableMountSmoke(t *testing.T) {
 	if trace.successfulDeletes() < 1 {
 		t.Fatal("delete not observed at real backend")
 	}
+	unmounted := false
 	if !diagnostic {
 		// Close and delete directly, without looking at the fixture or queue
 		// in between. No artificial delay or flush polling hides the race.
@@ -269,22 +270,59 @@ func TestWindowsWritableMountSmoke(t *testing.T) {
 				t.Fatal(err)
 			}
 			trace.rejectDelete.Store(true)
-			err := os.Remove(rejected)
+			windowsErr := os.Remove(rejected)
+			deadline := time.Now().Add(5 * time.Second)
+			for e.issues.blocked() == nil && time.Now().Before(deadline) {
+				time.Sleep(20 * time.Millisecond)
+			}
 			trace.rejectDelete.Store(false)
 			if b, er := os.ReadFile(filepath.Join(fixture, "rejected-delete.txt")); er != nil || string(b) != "failure fixture" {
 				t.Fatal("rejected delete unexpectedly changed backend")
 			}
-			if err == nil {
-				t.Fatal("Windows reported success for rejected backend DELETE")
+			if e.issues.blocked() == nil {
+				t.Fatal("backend delete failure did not produce pending issue")
 			}
-			if err = os.Remove(rejected); err != nil {
-				t.Fatal("explicit synthetic delete retry failed", err)
+			records, health := e.issues.snapshot()
+			if health != "" || len(records) == 0 {
+				t.Fatal("audit record not persisted", health)
 			}
-			t.Log("synthetic backend 429 DELETE returned filesystem error, explicit retry verified")
+			matched := 0
+			for _, r := range records {
+				if !r.Reviewed && r.Remote == "fixture" && r.Path == "rejected-delete.txt" {
+					matched = r.ID
+					break
+				}
+			}
+			if matched == 0 {
+				t.Fatal("actual synthetic failure association missing")
+			}
+			if err := e.Unmount(ctx, "W:"); err == nil || !occupied("W:") {
+				t.Fatal("unreviewed failed deletion did not prevent safe unmount")
+			}
+			item, err := e.remoteStat(ctx, "fixture", "rejected-delete.txt")
+			if err != nil || item == nil {
+				t.Fatal("real remote recheck failed", err)
+			}
+			if err = e.issues.review(matched); err != nil {
+				t.Fatal(err)
+			}
+			if err = e.Unmount(ctx, "W:"); err != nil {
+				t.Fatal("explicit review plus clean cache did not permit safe unmount", err)
+			}
+			unmounted = true
+			if err = e.DeleteFile(ctx, "fixture", "rejected-delete.txt", item.Size); err != nil {
+				t.Fatal("explicit verified application deletion failed", err)
+			}
+			if _, err = os.Stat(filepath.Join(fixture, "rejected-delete.txt")); !os.IsNotExist(err) {
+				t.Fatal("verified deletion retained file")
+			}
+			t.Logf("synthetic backend DELETE/429 may be acknowledged by Windows (os.Remove success=%v); actual failure audit persisted, blocked safe unmount, explicit review and separate verified delete succeeded", windowsErr == nil)
 		}
 	}
-	if er := e.Unmount(ctx, "W:"); er != nil {
-		t.Fatal("safe unmount", er)
+	if !unmounted {
+		if er := e.Unmount(ctx, "W:"); er != nil {
+			t.Fatal("safe unmount", er)
+		}
 	}
 	for i := 0; i < 50 && occupied("W:"); i++ {
 		time.Sleep(200 * time.Millisecond)

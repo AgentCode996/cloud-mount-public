@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -494,9 +493,14 @@ func (e *Engine) DeleteFile(ctx context.Context, remote, path string, expectedSi
 		return errors.New("所选文件已变化、不是普通文件或无法核实，拒绝删除。")
 	}
 	e.mu.Lock()
-	defer e.mu.Unlock()
-	if err = e.rc.Call(ctx, "operations/deletefile", map[string]any{"fs": remote + ":", "remote": path}, nil); err != nil {
-		return fmt.Errorf("文件删除未确认，请刷新目录。")
+	err = e.rc.Call(ctx, "operations/deletefile", map[string]any{"fs": remote + ":", "remote": path}, nil)
+	e.mu.Unlock()
+	if err != nil {
+		return safeTransferError(err, "文件删除未确认，请刷新目录。")
+	}
+	remaining, err := e.remoteStat(ctx, remote, path)
+	if err != nil || remaining != nil {
+		return errors.New("远端删除后仍存在或无法核对；不报告成功，不自动重试。")
 	}
 	return nil
 }

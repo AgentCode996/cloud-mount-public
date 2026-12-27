@@ -22,7 +22,7 @@ import (
 	"unicode"
 )
 
-const Version = "2.5.2"
+const Version = "2.5.3"
 const Product = "CloudMount 云盘挂载"
 
 type Profile struct {
@@ -181,10 +181,11 @@ type Engine struct {
 	done        chan struct{}
 	active      map[string]Profile
 	mountPoints map[string]string
+	issues      *MountIssues
 }
 
 func NewEngine(bin, config, cache string) *Engine {
-	return &Engine{Binary: bin, Config: config, Cache: cache, active: map[string]Profile{}, mountPoints: map[string]string{}}
+	return &Engine{Binary: bin, Config: config, Cache: cache, active: map[string]Profile{}, mountPoints: map[string]string{}, issues: newMountIssues(config)}
 }
 func (e *Engine) EnsureDirs() error {
 	if e.Binary == "" {
@@ -244,8 +245,10 @@ func (e *Engine) Start(ctx context.Context) error {
 		return err
 	}
 	c := &client{endpoint: "http://" + addr, user: "cloudmount", password: pw, http: &http.Client{Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("禁止本地控制器重定向") }}}
-	cmd := exec.Command(e.Binary, append([]string{"rcd", "--config", e.Config, "--cache-dir", e.Cache, "--rc-addr", addr, "--rc-user", "cloudmount", "--log-level", "ERROR"}, e.Limits.args()...)...)
+	cmd := exec.Command(e.Binary, append([]string{"rcd", "--config", e.Config, "--cache-dir", e.Cache, "--rc-addr", addr, "--rc-user", "cloudmount", "--log-level", "DEBUG", "--use-json-log"}, e.Limits.args()...)...)
 	cmd.Env = safeEnv(map[string]string{"RCLONE_RC_PASS": pw})
+	cmd.Stderr = &mountIssueWriter{target: e.issues}
+	cmd.Stdout = io.Discard
 	configureChild(cmd, false)
 	if err := cmd.Start(); err != nil {
 		return errors.New("无法启动 rclone 挂载引擎。")
@@ -303,6 +306,9 @@ func (e *Engine) Mount(ctx context.Context, p Profile) error {
 		return errors.New("此盘符已经由本工具挂载。")
 	}
 	if !p.ReadOnly {
+		if err := e.issues.blocked(); err != nil {
+			return err
+		}
 		for _, a := range e.active {
 			if a.Remote == p.Remote && !a.ReadOnly {
 				return errors.New("同一云盘已有可写挂载，为保护写缓存请先卸载该盘符。")
@@ -320,6 +326,7 @@ func (e *Engine) Mount(ctx context.Context, p Profile) error {
 	// Track immediately so that a timed-out request can be reconciled rather than silently abandoned.
 	e.active[p.Drive] = p
 	e.mountPoints[p.Drive] = p.Drive
+	e.issues.setMount(p)
 	var out struct {
 		MountPoint string `json:"mountPoint"`
 	}
@@ -329,6 +336,7 @@ func (e *Engine) Mount(ctx context.Context, p Profile) error {
 		if strings.Contains(err.Error(), "HTTP ") {
 			delete(e.active, p.Drive)
 			delete(e.mountPoints, p.Drive)
+			e.issues.dropMount(p.Drive)
 		}
 		return err
 	}
@@ -386,8 +394,18 @@ func (e *Engine) Unmount(ctx context.Context, drive string) error {
 	if e.rc == nil {
 		return errors.New("挂载引擎不可用，没有强制卸载。")
 	}
+	if !p.ReadOnly {
+		if err := e.issues.blocked(); err != nil {
+			return err
+		}
+	}
 	if err := checkSafeUnmount(ctx, e.rc, p, e.Cache); err != nil {
 		return err
+	}
+	if !p.ReadOnly {
+		if err := e.issues.blocked(); err != nil {
+			return err
+		}
 	}
 	point := e.mountPoints[drive]
 	if point == "" {
@@ -410,6 +428,12 @@ func (e *Engine) Unmount(ctx context.Context, drive string) error {
 	}
 	delete(e.active, drive)
 	delete(e.mountPoints, drive)
+	e.issues.dropMount(drive)
+	if !p.ReadOnly {
+		if err := e.issues.blocked(); err != nil {
+			return errors.New("盘符已卸载，但检测到仍需核对的删除异常；记录已保留，请打开挂载异常。")
+		}
+	}
 	return nil
 }
 func (e *Engine) Profiles() []Profile {

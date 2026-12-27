@@ -196,6 +196,9 @@ type gui struct {
 	browseLoaded                                                                  bool
 	accountStates                                                                 map[string]string
 	openList                                                                      *OpenListManager
+	issueButton                                                                   uintptr
+	issueGlobal                                                                   uintptr
+	issueBanner                                                                   string
 	testMode                                                                      bool
 }
 
@@ -357,7 +360,7 @@ func (g *gui) mount() {
 		return
 	}
 	if !p.ReadOnly {
-		if say(g.win, "确认开启可写挂载", "可写挂载中的创建、修改、删除会同步到云盘。为避免延迟写回竞态，关闭文件时同步提交，低速网络下可能等待。请确认备份；若文件操作报错或结果未确认，核对远端并保留缓存，禁止强制退出。是否继续？", 0x34) != 6 {
+		if say(g.win, "确认开启可写挂载", "可写挂载中的创建、修改、删除会同步到云盘。为避免延迟写回竞态，关闭文件时同步提交，低速网络下可能等待。请确认备份；Windows 资源管理器显示删除成功不等于云端确认；重要删除请用本程序文件浏览，删除后会核对远端。若挂载异常须人工核对；保留缓存，禁止强制退出。是否继续？", 0x34) != 6 {
 			return
 		}
 	}
@@ -487,6 +490,7 @@ func wndProc(h, m, w, l uintptr) uintptr {
 			}
 		case 0x113: // Local queue refresh and user-enabled recurring backup scheduler.
 			g.scheduleBackup()
+			g.refreshMountIssueButton()
 			if g.page == 3 && g.transferQueue != nil && !g.busy {
 				g.refreshTransfers()
 			}
@@ -551,6 +555,8 @@ func wndProc(h, m, w, l uintptr) uintptr {
 				g.limitsDialog()
 			case idCancelTransfer:
 				g.cancelTransfer()
+			case idMountIssues:
+				g.mountIssueDialog()
 			case idProtocol:
 				g.protocolDialog()
 			case idCrossCopy:
@@ -724,6 +730,9 @@ func main() {
 		}
 		if code == 0 {
 			code = g.verifyBackupUI()
+		}
+		if code == 0 {
+			code = g.verifyMountIssueUI()
 		}
 		pDestroy.Call(hwnd)
 		_ = os.RemoveAll(data)

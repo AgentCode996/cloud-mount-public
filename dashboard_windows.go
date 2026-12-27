@@ -33,6 +33,7 @@ func (g *gui) dashboard() {
 	for i, t := range []string{"概览 / 云盘", "盘符挂载", "文件浏览", "传输与缓存", "设置与帮助"} {
 		g.button(t, 22, 112+i*62, 158, 46, idNavHome+i)
 	}
+	g.issueGlobal = g.label("", 24, 420, 158, 46)
 	g.label("个人非商业用途\n授权服务 · 本机运行", 24, 470, 158, 70)
 	g.dep = g.label("组件：正在检查…", 210, 18, 750, 27)
 	g.status = g.label("状态：就绪", 210, 625, 750, 42)
@@ -70,6 +71,7 @@ func (g *gui) dashboard() {
 	g.list = g.control("LISTBOX", "", wsBorder|wsTabstop|wsVScroll|0x100, 210, 402, 740, 150, 206)
 	g.button("打开资源管理器", 210, 564, 220, 43, idOpen)
 	g.button("安全卸载", 440, 564, 200, 43, idUnmount)
+	g.issueButton = g.button("挂载异常 / 核对", 650, 564, 300, 43, idMountIssues)
 	g.page = 2
 	g.heading("文件浏览", "文件浏览与传输 · 云端写操作必须单独确认。")
 	g.fileRemote = g.label("未选云盘", 210, 124, 740, 26)
