@@ -118,6 +118,18 @@ func TestLiveRclone(t *testing.T) {
 	if err != nil || len(dirs) != 1 || dirs[0] != "sub" {
 		t.Fatalf("unexpected dirs %v %v", dirs, err)
 	}
+	entries, err := e.ListEntries(ctx, "demo", "")
+	if err != nil || len(entries) != 2 || !entries[0].IsDir || entries[0].Name != "sub" || entries[1].Name != "plain.txt" || entries[1].Size != 7 {
+		t.Fatalf("unexpected entries: %+v %v", entries, err)
+	}
+	if _, err = e.ListEntries(ctx, "demo", "../"); err == nil {
+		t.Fatal("unsafe entry path accepted")
+	}
+	stats, err := e.StatusSnapshot(ctx)
+	if err != nil || len(stats.Mounts) != 0 || stats.Bytes < 0 {
+		t.Fatalf("real stats: %+v %v", stats, err)
+	}
+	t.Log("actual RC operations/list file and folder metadata and core/stats validated")
 	if _, err = e.BrowseDirs(ctx, "demo", "../"); err == nil {
 		t.Fatal("path traversal accepted")
 	}

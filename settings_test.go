@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -53,7 +54,11 @@ func TestHTTPSRelease(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	m = ReleaseManifest{Version: "1.1.0", Notes: "测试", URL: server.URL + "/release.zip", SHA256: hex.EncodeToString(sum[:]), Size: int64(len(data))}
+	v, e := parseVersion(Version)
+	if e != nil {
+		t.Fatal(e)
+	}
+	m = ReleaseManifest{Version: fmt.Sprintf("%d.%d.%d", v[0], v[1]+1, 0), Notes: "测试", URL: server.URL + "/release.zip", SHA256: hex.EncodeToString(sum[:]), Size: int64(len(data))}
 	ctx := context.Background()
 	got, e := fetchManifest(ctx, server.Client(), server.URL+"/release.json")
 	if e != nil || got != m {

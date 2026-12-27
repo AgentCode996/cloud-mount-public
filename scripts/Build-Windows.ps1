@@ -1,4 +1,4 @@
-param([string]$Version='1.0.3')
+param([string]$Version='2.0.0')
 $ErrorActionPreference='Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 if($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid semantic release version' }
@@ -28,8 +28,10 @@ $env:GOOS='windows';$env:GOARCH='amd64';$env:CGO_ENABLED='0'
 $exe=Join-Path $dist 'CloudMount.exe'
 & go build -buildvcs=false -trimpath -ldflags '-s -w -H=windowsgui' -o $exe .
 if ($LASTEXITCODE -ne 0) { throw 'Windows build failed' }
-$p=Start-Process -FilePath $exe -ArgumentList '--self-test' -Wait -PassThru
+$p=Start-Process -FilePath $exe -ArgumentList '--self-test' -WindowStyle Hidden -Wait -PassThru
 if ($p.ExitCode -ne 0) { throw 'Win32 runtime self-test failed' }
+$p=Start-Process -FilePath $exe -ArgumentList '--ui-self-test' -WindowStyle Hidden -Wait -PassThru
+if ($p.ExitCode -ne 0) { throw "Native dashboard self-test failed: $($p.ExitCode)" }
 $actual=(Get-Item $exe).VersionInfo.FileVersion
 if ($actual -notin @($Version, "$Version.0")) { throw "Executable version metadata mismatch: $actual" }
 $package=Join-Path $dist 'package'

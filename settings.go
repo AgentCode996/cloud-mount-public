@@ -23,6 +23,7 @@ type DAVMeta struct {
 }
 
 type Settings struct {
+	Theme     string             `json:"theme,omitempty"`
 	DAV       map[string]DAVMeta `json:"managed_dav,omitempty"`
 	UpdateURL string             `json:"update_url,omitempty"`
 	AutoMount *Profile           `json:"login_readonly_mount,omitempty"`
@@ -43,6 +44,9 @@ func loadSettings(path string) (Settings, error) {
 	}
 	if s.AutoMount != nil && !s.AutoMount.ReadOnly {
 		s.AutoMount = nil
+	}
+	if s.Theme != "light" && s.Theme != "dark" {
+		s.Theme = ""
 	}
 	return s, nil
 }

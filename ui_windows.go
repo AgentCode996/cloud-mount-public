@@ -163,23 +163,32 @@ func openPath(path string) error {
 }
 
 type gui struct {
-	win, remote, path, drive, mode, readonly, status, list, dep uintptr
-	buttons                                                     []uintptr
-	font, titlefont                                             uintptr
-	inst                                                        uintptr
-	scale                                                       int
-	engine                                                      *Engine
-	busy                                                        bool
-	results                                                     chan func()
-	selected                                                    []Profile
-	dir                                                         string
-	startup                                                     uintptr
-	exe                                                         string
-	settings                                                    Settings
-	settingsPath                                                string
-	restoreButton                                               uintptr
-	cacheChoice                                                 uintptr
-	logs                                                        []string
+	win, remote, path, drive, mode, readonly, status, list, dep                   uintptr
+	buttons                                                                       []uintptr
+	font, titlefont                                                               uintptr
+	inst                                                                          uintptr
+	scale                                                                         int
+	engine                                                                        *Engine
+	busy                                                                          bool
+	results                                                                       chan func()
+	selected                                                                      []Profile
+	dir                                                                           string
+	startup                                                                       uintptr
+	exe                                                                           string
+	settings                                                                      Settings
+	settingsPath                                                                  string
+	restoreButton                                                                 uintptr
+	cacheChoice                                                                   uintptr
+	logs                                                                          []string
+	page                                                                          int
+	pageBuilding                                                                  bool
+	pages                                                                         [5][]uintptr
+	accountList, summary, fileRemote, filePath, fileList, statsSummary, statsList uintptr
+	remoteNames                                                                   []string
+	browseRemote, browsePath                                                      string
+	entries                                                                       []CloudEntry
+	themeChoice, themeBrush, themeControlBrush                                    uintptr
+	dark                                                                          bool
 }
 
 var app *gui
@@ -189,6 +198,9 @@ func (g *gui) control(class, text string, style uint32, x, y, w, h, id int) uint
 	hdl, _, _ := pCreate.Call(0, ptr(class), ptr(text), uintptr(wsChild|wsVisible|style), g.px(x), g.px(y), g.px(w), g.px(h), g.win, uintptr(id), g.inst, 0)
 	if g.font != 0 {
 		send(hdl, wmFont, g.font, 1)
+	}
+	if g.pageBuilding {
+		g.pages[g.page] = append(g.pages[g.page], hdl)
 	}
 	return hdl
 }
@@ -209,7 +221,7 @@ func (g *gui) setBusy(b bool) {
 	for _, h := range g.buttons {
 		pEnable.Call(h, v)
 	}
-	for _, h := range []uintptr{g.remote, g.path, g.drive, g.mode, g.readonly, g.startup, g.cacheChoice} {
+	for _, h := range []uintptr{g.remote, g.path, g.drive, g.mode, g.readonly, g.startup, g.cacheChoice, g.accountList, g.filePath, g.fileList} {
 		pEnable.Call(h, v)
 	}
 }
@@ -267,6 +279,9 @@ func (g *gui) refreshProfiles() {
 		send(g.list, lbSetSel, 0, 0)
 	}
 	g.refreshDrives()
+	if g.accountList != 0 {
+		g.syncAccounts(g.remoteNames, comboText(g.remote))
+	}
 }
 func (g *gui) refresh() { g.refreshSelect(comboText(g.remote)) }
 func (g *gui) refreshSelect(prev string) {
@@ -280,6 +295,7 @@ func (g *gui) refreshSelect(prev string) {
 				return
 			}
 			combo(g.remote, rem, prev)
+			g.remoteNames = rem
 			g.refreshProfiles()
 			set(g.status, fmt.Sprintf("已读取 %d 个配置。首次使用请先添加云盘。", len(rem)))
 		}
@@ -409,56 +425,6 @@ func (g *gui) close() {
 		}
 	})
 }
-func (g *gui) makeControls() {
-	headline := g.label("CloudMount   云盘挂载", 24, 16, 730, 36)
-	send(headline, wmFont, g.titlefont, 1)
-	title := g.label("① 添加云盘  ② 选择盘符与安全权限  ③ 挂载", 24, 58, 730, 26)
-	send(title, wmFont, g.font, 1)
-	g.dep = g.label("组件：正在检查…", 24, 91, 738, 27)
-	g.label("已配置云盘", 24, 133, 130, 28)
-	g.remote = g.control("COMBOBOX", "", 0x3|wsTabstop|wsVScroll, 155, 130, 330, 190, 201)
-	g.button("添加云盘", 500, 130, 150, 30, idDAV)
-	g.button("刷新", 662, 130, 88, 30, idRefresh)
-	g.button("管理配置", 24, 306, 120, 42, idConfigure)
-	g.label("云盘目录（空为根）", 24, 176, 130, 28)
-	g.path = g.control("EDIT", "", wsBorder|wsTabstop|0x80, 155, 173, 460, 32, 202)
-	g.button("选择目录", 625, 173, 125, 32, idBrowse)
-	g.label("盘符", 24, 220, 130, 28)
-	g.drive = g.control("COMBOBOX", "", 0x3|wsTabstop|wsVScroll, 155, 216, 140, 190, 203)
-	g.label("挂载类型", 315, 220, 95, 28)
-	g.mode = g.control("COMBOBOX", "", 0x3|wsTabstop, 415, 216, 335, 140, 204)
-	combo(g.mode, []string{"本地磁盘（固定驱动器）", "本地网络磁盘（网络驱动器）"}, "本地磁盘（固定驱动器）")
-	g.readonly = g.control("BUTTON", "只读挂载（推荐）", 0x3|wsTabstop, 154, 264, 250, 32, 205)
-	g.label("可写缓存上限 GiB", 410, 268, 155, 25)
-	g.cacheChoice = g.control("COMBOBOX", "", 0x3|wsTabstop, 570, 264, 180, 140, 207)
-	combo(g.cacheChoice, []string{"1", "5", "10", "20", "50", "100"}, "5")
-	send(g.readonly, bmSetCheck, 1, 0)
-	g.button("挂载所选云盘", 155, 306, 195, 42, idMount)
-	g.button("组件说明", 365, 306, 150, 42, idDriver)
-	g.button("图文配置指南", 530, 306, 220, 42, idUC)
-	g.label("本工具管理的挂载", 24, 366, 730, 30)
-	g.list = g.control("LISTBOX", "", wsBorder|wsTabstop|wsVScroll|0x100, 24, 398, 726, 136, 206)
-	g.button("在资源管理器打开", 24, 550, 200, 36, idOpen)
-	g.button("安全卸载选中盘符", 240, 550, 200, 36, idUnmount)
-	g.button("检查更新", 455, 550, 132, 36, idUpdate)
-	g.button("帮助 / 版本", 600, 550, 150, 36, idHelp)
-	g.startup = g.control("BUTTON", "Windows 登录时启动本工具", 0x3|wsTabstop, 24, 592, 320, 30, idStartup)
-	g.restoreButton = g.button("登录恢复：未设置", 350, 592, 400, 30, idRestore)
-	g.showRestore()
-	if startupEnabled(g.exe) {
-		send(g.startup, bmSetCheck, 1, 0)
-	}
-	g.status = g.label("状态：就绪。", 24, 625, 615, 44)
-	g.button("操作记录", 650, 625, 100, 30, idLog)
-	if g.engine.Binary == "" {
-		set(g.dep, "组件：缺少已校验 rclone。点击组件说明；程序不会自动下载。")
-	} else if driverPresent() {
-		set(g.dep, "组件：检测到 WinFsp 文件；实际挂载时会验证驱动是否可用。")
-	} else {
-		set(g.dep, "组件：未检测到 WinFsp。请先安装官方 WinFsp 驱动。")
-	}
-	g.refreshDrives()
-}
 func driverPresent() bool {
 	for _, base := range []string{os.Getenv("ProgramFiles(x86)"), os.Getenv("ProgramFiles"), os.Getenv("ProgramW6432")} {
 		if base == "" {
@@ -476,6 +442,21 @@ func wndProc(h, m, w, l uintptr) uintptr {
 	g := app
 	if g != nil {
 		switch m {
+		case 0x14: // WM_ERASEBKGND
+			if g.themeBrush != 0 {
+				var rect winRect
+				u32.NewProc("GetClientRect").Call(h, uintptr(unsafe.Pointer(&rect)))
+				u32.NewProc("FillRect").Call(w, uintptr(unsafe.Pointer(&rect)), g.themeBrush)
+				return 1
+			}
+		case 0x138, 0x133, 0x134: // static, edit, list control colors
+			if brush := g.controlColor(m, w, l); brush != 0 {
+				return brush
+			}
+		case 0x1A: // system settings changed
+			if g.settings.Theme == "" {
+				g.applyTheme()
+			}
 		case wmApp:
 			select {
 			case fn := <-g.results:
@@ -488,6 +469,36 @@ func wndProc(h, m, w, l uintptr) uintptr {
 				return 0
 			}
 			switch w & 0xffff {
+			case idNavHome, idNavMount, idNavFiles, idNavTasks, idNavSettings:
+				g.showPage(int(w&0xffff) - idNavHome)
+			case idAccount:
+				if (w>>16)&0xffff == 1 {
+					g.accountSelected()
+				}
+			case idAccountTest:
+				g.accountTest()
+			case idReadFiles:
+				g.readFiles(textOf(g.filePath))
+			case idFileOpen:
+				g.fileOpen()
+			case idFileList:
+				if (w>>16)&0xffff == 2 {
+					g.fileOpen()
+				}
+			case idFileUp:
+				g.fileUp()
+			case idFileMount:
+				if g.browseRemote != "" {
+					combo(g.remote, g.remoteNames, g.browseRemote)
+					set(g.path, g.browsePath)
+					g.showPage(1)
+				}
+			case idStats:
+				g.statsRefresh()
+			case idTheme:
+				if (w>>16)&0xffff == 1 {
+					g.saveTheme()
+				}
 			case idStartup:
 				desired := send(g.startup, bmCheck, 0, 0) == 1
 				if err := setStartup(g.exe, desired); err != nil {
@@ -567,7 +578,12 @@ func main() {
 		fmt.Println("Win32 drive query OK")
 		return
 	}
-	mutex, _, mutexErr := kernel32.NewProc("CreateMutexW").Call(0, 0, ptr("Local\\CloudMount-GUI-v1"))
+	uiSelfTest := len(os.Args) > 1 && os.Args[1] == "--ui-self-test"
+	mutexName := "Local\\CloudMount-GUI-v1"
+	if uiSelfTest {
+		mutexName = "Local\\CloudMount-GUI-Selftest"
+	}
+	mutex, _, mutexErr := kernel32.NewProc("CreateMutexW").Call(0, 0, ptr(mutexName))
 	if mutex == 0 {
 		say(0, Product, "无法初始化单实例保护。", 0x30)
 		return
@@ -582,6 +598,13 @@ func main() {
 		local = os.TempDir()
 	}
 	data := filepath.Join(local, "CloudMount")
+	if uiSelfTest {
+		var err error
+		data, err = os.MkdirTemp("", "cloudmount-ui-test-")
+		if err != nil {
+			os.Exit(10)
+		}
+	}
 	bin := filepath.Join(dir, "rclone.exe")
 	if !matchesSHA256(bin, officialEngineSHA256) {
 		bin, _ = exec.LookPath("rclone.exe")
@@ -615,13 +638,19 @@ func main() {
 	}
 	g.font, _, _ = pFont.Call(uintptr(int32(-int32(g.px(17)))), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, ptr("Microsoft YaHei UI"))
 	g.titlefont, _, _ = pFont.Call(uintptr(int32(-int32(g.px(24)))), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, ptr("Microsoft YaHei UI"))
-	hwnd, _, _ := pCreate.Call(0, uintptr(unsafe.Pointer(class)), ptr(Product+"  v"+Version), wsOverlapped, 0x80000000, 0x80000000, g.px(800), g.px(705), 0, 0, inst, 0)
+	hwnd, _, _ := pCreate.Call(0, uintptr(unsafe.Pointer(class)), ptr(Product+"  v"+Version), wsOverlapped, 0x80000000, 0x80000000, g.px(1000), g.px(715), 0, 0, inst, 0)
 	if hwnd == 0 {
 		say(0, Product, "无法创建窗口。", 0x10)
 		return
 	}
 	g.win = hwnd
-	g.makeControls()
+	g.dashboard()
+	if uiSelfTest {
+		code := g.verifyDashboard()
+		pDestroy.Call(hwnd)
+		_ = os.RemoveAll(data)
+		os.Exit(code)
+	}
 	pShow.Call(hwnd, 1)
 	pUpdate.Call(hwnd)
 	if bin == "" {
@@ -645,6 +674,12 @@ func main() {
 	}
 	if g.titlefont != 0 {
 		pDeleteObject.Call(g.titlefont)
+	}
+	if g.themeBrush != 0 {
+		pDeleteObject.Call(g.themeBrush)
+	}
+	if g.themeControlBrush != 0 {
+		pDeleteObject.Call(g.themeControlBrush)
 	}
 	_ = strings.Builder{} // no shell commands are built from user input
 }
