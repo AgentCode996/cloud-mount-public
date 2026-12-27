@@ -66,7 +66,7 @@ func (g *gui) oauthProvider(kind, label string) {
 	oauthResults = make(chan oauthUIResult, 1)
 	oauthBusy = false
 	oauthStopping = false
-	oauthContext, oauthCancelCtx = context.WithTimeout(context.Background(), 6*time.Minute)
+	oauthContext, oauthCancelCtx = context.WithTimeout(context.Background(), 20*time.Minute)
 	g.win = w
 	g.label("1. 官方网页登录   2. 必要配置选择   3. 连接检查", 20, 18, 660, 35)
 	oauthLabel = g.label("准备安全授权…", 20, 67, 660, 98)
@@ -96,10 +96,11 @@ func (g *gui) oauthProvider(kind, label string) {
 		oauthSend(oauthUIResult{flow: flow, question: &q, err: err})
 	}()
 }
-func oauthOpenBrowser(raw string) {
-	if validCallback(raw) {
-		_ = openPath(raw)
+func oauthOpenBrowser(raw string) error {
+	if !validCallback(raw) {
+		return fmt.Errorf("无效回调地址")
 	}
+	return openPath(raw)
 }
 func oauthSend(r oauthUIResult) { oauthResults <- r; pPost.Call(oauthWin, wmApp, 0, 0) }
 func oauthRun(answer string) {
@@ -110,7 +111,7 @@ func oauthRun(answer string) {
 	pShow.Call(oauthChoice, 0)
 	pShow.Call(oauthEdit, 0)
 	set(oauthEdit, "")
-	set(oauthLabel, "请在官方浏览器页面完成授权；本窗口会自动检测，最多等待 6 分钟。可以随时取消。")
+	set(oauthLabel, "当前阶段："+oauthPhase(q)+"。如打开官方网页登录，请完成授权后返回此窗口；可以随时取消。")
 	go func() {
 		next, e := flow.Step(oauthContext, q, answer, oauthOpenBrowser)
 		oauthSend(oauthUIResult{flow: flow, question: &next, err: e})
@@ -172,9 +173,11 @@ func oauthDisplay(q *OAuthQuestion) {
 	case "client_secret":
 		title = "请输入自己 Google OAuth 客户端的密钥。仅发送给本机已认证 rclone，不记录、不显示。"
 	case "config_type":
-		title = "选择你的 OneDrive 类型：个人、工作/学校或 SharePoint。"
+		title = "请选择：个人和工作/学校 OneDrive 使用第一个选项。SharePoint 使用其他入口。"
 	case "config_driveid":
 		title = "选择你已经获得授权的 OneDrive 磁盘。"
+	case "config_drive_ok":
+		title = "已验证选中的 OneDrive 磁盘。确认使用该磁盘？选择否可返回重新选择。"
 	case "config_team_drive":
 		title = "选择是否使用 Google 共享云端硬盘。"
 	default:
@@ -197,6 +200,8 @@ func oauthDisplay(q *OAuthQuestion) {
 				} else if x.Value == "true" {
 					v = "继续使用共享客户端（可能失效）"
 				}
+			} else if o.Name == "config_type" {
+				v = map[string]string{"onedrive": "OneDrive（个人、工作或学校）", "sharepoint": "SharePoint 根站点", "url": "SharePoint 站点名称或网址", "search": "搜索 SharePoint 站点", "driveid": "高级：手动输入 Drive ID", "siteid": "高级：手动输入 Site ID", "path": "高级：SharePoint 相对路径"}[x.Value]
 			} else if o.Type == "bool" {
 				if x.Value == "true" {
 					v = "是"
@@ -216,6 +221,13 @@ func oauthDisplay(q *OAuthQuestion) {
 			}
 		}
 		combo(oauthChoice, vals, sel)
+		// Select by actual index, even when multiple drive labels coincide.
+		for i, x := range o.Examples {
+			if x.Value == fmt.Sprint(o.Default) {
+				send(oauthChoice, cbSetSel, uintptr(i), 0)
+				break
+			}
+		}
 		pShow.Call(oauthChoice, 5)
 	} else {
 		set(oauthEdit, "")
@@ -271,11 +283,21 @@ func oauthProc(h, m, w, l uintptr) uintptr {
 			return 0
 		}
 		if r.err != nil {
-			set(oauthLabel, r.err.Error()+"；请取消并重试。")
-			pEnable.Call(oauthNext, 0)
+			if r.question != nil && r.question.State != "" && r.question.Option != nil {
+				oauthQuestion = r.question
+				oauthDisplay(r.question)
+				set(oauthLabel, r.err.Error()+"；可修改选择重试，或取消。")
+			} else {
+				set(oauthLabel, r.err.Error()+"；请取消并重试。")
+				pEnable.Call(oauthNext, 0)
+			}
 			return 0
 		}
 		oauthQuestion = r.question
+		if r.question == nil {
+			set(oauthLabel, "服务商未返回有效状态，请取消。")
+			return 0
+		}
 		if r.question.State == "" {
 			oauthBusy = true
 			set(oauthLabel, "正在检查已授权云盘根目录…")

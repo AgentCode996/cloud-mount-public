@@ -22,7 +22,7 @@ import (
 	"unicode"
 )
 
-const Version = "2.3.0"
+const Version = "2.3.1"
 const Product = "CloudMount 云盘挂载"
 
 type Profile struct {
@@ -146,13 +146,28 @@ func (c *client) Call(ctx context.Context, method string, p map[string]any, out 
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
-		return fmt.Errorf("挂载引擎返回错误（HTTP %d）；请检查云盘登录、目录、盘符或 WinFsp 组件。", res.StatusCode)
+		// Never propagate raw RC errors: they may include tokens, URLs or names.
+		// Only OAuth-specific consumers can use a pre-classified diagnostic.
+		var detail struct {
+			Error string `json:"error"`
+		}
+		_ = json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&detail)
+		return &rcFailure{status: res.StatusCode, category: oauthDiagnostic("连接检查", detail.Error, "服务商连接失败")}
 	}
 	if out == nil {
 		_, err = io.Copy(io.Discard, res.Body)
 		return err
 	}
 	return json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(out)
+}
+
+type rcFailure struct {
+	status   int
+	category error
+}
+
+func (e *rcFailure) Error() string {
+	return fmt.Sprintf("挂载引擎返回错误（HTTP %d）；请检查云盘登录、目录、盘符或 WinFsp 组件。", e.status)
 }
 
 type Engine struct {
@@ -538,7 +553,10 @@ func (e *Engine) TestSavedRemote(ctx context.Context, name string) error {
 			IsDir bool `json:"IsDir"`
 		} `json:"item"`
 	}
-	if err = e.rc.Call(ctx, "operations/stat", map[string]any{"fs": name + ":", "remote": ""}, &result); err != nil || result.Item == nil || !result.Item.IsDir {
+	if err = e.rc.Call(ctx, "operations/stat", map[string]any{"fs": name + ":", "remote": ""}, &result); err != nil {
+		return err
+	}
+	if result.Item == nil || !result.Item.IsDir {
 		return errors.New("连接未确认，请检查授权、网络或该服务是否支持目录状态查询。")
 	}
 	return nil

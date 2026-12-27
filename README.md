@@ -1,4 +1,4 @@
-# CloudMount 云盘挂载 2.3.0 · 用户向导候选
+# CloudMount 云盘挂载 2.3.1 · 用户向导候选
 Windows 10/11 x64 桌面工具。把**已获授权的**云盘通过官方 rclone 后端挂载为本地固定盘或本地网络盘。需先安装 WinFsp 官方驱动。默认只读，避免误删；可写模式需确认，使用写缓存并检查待上传队列后才允许卸载。
 
 正式公开源码：[AgentCode996/cloud-mount](https://github.com/AgentCode996/cloud-mount)；问题反馈：[Issues](https://github.com/AgentCode996/cloud-mount/issues)。公开源码仓库并非自动更新服务，默认更新源仍未配置。
@@ -11,7 +11,7 @@ Windows 10/11 x64 桌面工具。把**已获授权的**云盘通过官方 rclone
 
 本仓库是基于已维护稳定版本重新整理的独立公共源码快照。早期私有版本、旧发行包及不完整的第三方再分发资产不在这里。公开版支持已获授权的 OpenList 独立服务、坚果云及通用 HTTPS WebDAV，也保留 rclone 的其他官方配置方式。仍不提供 UC、迅雷、夸克、百度、光鸭专用直连；rclone 独立由官方获取。
 
-## 2.3.0 · 第一次使用：选择网盘、官方授权、挂载
+## 2.3.1 · 第一次使用：选择网盘、官方授权、挂载
 
 1. 双击原生 Setup.exe，安装后打开 CloudMount。首次需独立官方 rclone 与 WinFsp（已有组件无需重装）。原生安装器沿用已在 Windows 实机通过的 2.2.1，不依赖 PowerShell。
 2. 点「新增云账户」，选择 OneDrive、Google Drive 或 Dropbox，程序自动分配内部名称，无需输入别名。按弹出的服务商官方浏览器页面自己登录、批准授权。CloudMount 仅处理本机已认证 rclone 非交互 JSON 状态，不抓 Cookie、不读取浏览器密码、不展示令牌。6分钟未完成可取消，清理临时配置。OneDrive 若有多个驱动器需自行选择；Google rclone 共享客户端在 2026 年退役，可能需要你自己已注册的官方客户端 ID/Secret（只在确实需要时输入）；未开通的账号不会假称已连接。
@@ -106,6 +106,6 @@ v1.0.3 使用云端 Linux 的真实同版 rclone RC 验证配置创建、修改�
 
 ## 开发与正式发行
 仓库仅包含源代码、图标、文档和构建脚本；不包含 rclone 二进制、用户配置、账号令牌和本地产物。Windows x64 构建使用 Go 1.27.5，从 rclone 官方下载地址拉取固定版本并核对 SHA-256 仅用于测试；发行 ZIP 不含该二进制。GO-LICENSES.txt 包含 Go 1.27.5 运行时和 Windows 构建所用 vendored 库的官方许可声明，THIRD_PARTY.txt 记录依赖来源。
-- Windows 开发环境：安装 Go 1.27.5 后执行 `./scripts/Build-Windows.ps1 -Version 2.3.0`。
+- Windows 开发环境：安装 Go 1.27.5 后执行 `./scripts/Build-Windows.ps1 -Version 2.3.1`。
 - GitHub Actions：main、PR、标签和手动触发只在临时运行器构建、测试、自检、压缩并核对 SHA-256；不会上传安装包或自动建立 Release。公开二进制需权利人另行明确授权后手动发布。
 - 私有 GitHub 仓库的 Release 不等于公开更新源：更新客户端目前仅支持可直接访问的可信 HTTPS JSON 清单与 ZIP，未内嵌 GitHub 令牌。用户尚未授权更新服务时，不配置更新源。
