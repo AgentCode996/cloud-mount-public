@@ -98,19 +98,27 @@ func (g *gui) uploadFile() {
 	g.refreshTransfers()
 }
 func (g *gui) downloadFile() {
-	x, p, ok := g.selectedFile()
+	x, p, ok := g.selectedEntry()
 	if !ok {
-		g.fail(fmt.Errorf("请选择一个普通文件。"))
+		g.fail(fmt.Errorf("请选择一个文件或目录。"))
 		return
 	}
-	local := g.chooseFile(true, x.Name)
+	local := ""
+	if x.IsDir {
+		parent := g.chooseFolder("选择下载目录的本地父目录（将创建新目录）")
+		if parent != "" {
+			local = filepath.Join(parent, x.Name)
+		}
+	} else {
+		local = g.chooseFile(true, x.Name)
+	}
 	if local == "" {
 		return
 	}
-	if say(g.win, "确认下载文件", "将下载 "+g.browseRemote+":"+p+" 到你选定的本地文件。不会覆盖已有文件。继续？", 0x34) != 6 {
+	if say(g.win, "确认下载", "下载 "+g.browseRemote+":"+p+" 到你选定的本地路径，不覆盖现有内容。继续？", 0x34) != 6 {
 		return
 	}
-	id, e := g.transferQueue.Enqueue(TransferRequest{Remote: g.browseRemote, Path: p, Local: local})
+	id, e := g.transferQueue.Enqueue(TransferRequest{Remote: g.browseRemote, Path: p, Local: local, Directory: x.IsDir})
 	if e != nil {
 		g.fail(e)
 		return
@@ -119,6 +127,7 @@ func (g *gui) downloadFile() {
 	g.showPage(3)
 	g.refreshTransfers()
 }
+
 func (g *gui) deleteFile() {
 	x, p, ok := g.selectedFile()
 	if !ok {
@@ -248,6 +257,9 @@ func (g *gui) refreshTransfers() {
 		if j.Request.Move {
 			op = "移动/改名"
 		}
+		if j.Request.Directory {
+			op += "目录"
+		}
 		line := fmt.Sprintf("#%d %s · %s · %s · %s / %s · 尝试%d", j.ID, op, j.State, filepath.Base(j.Request.Path), sizeText(j.Bytes), sizeText(j.Total), j.Attempts)
 		if j.State == "执行中" {
 			line += " · " + sizeText(int64(j.Speed)) + "/s"
@@ -268,11 +280,11 @@ func (g *gui) retryTransfer() {
 		return
 	}
 	j := g.transferJobs[i]
-	if j.State != "失败" {
-		g.fail(fmt.Errorf("只能重试失败任务。"))
+	if j.State != "失败" && j.State != "中断" {
+		g.fail(fmt.Errorf("只能重试失败或中断任务。"))
 		return
 	}
-	if say(g.win, "重试传输", "再次执行任务，仍不覆盖已有文件。继续？", 0x34) != 6 {
+	if say(g.win, "重试传输", "再次执行任务，目录任务可能继续之前部分复制，仍不覆盖不同内容、不删除源。先检查目标是否正确。继续？", 0x34) != 6 {
 		return
 	}
 	if err := g.transferQueue.Retry(j.ID); err != nil {
@@ -282,9 +294,9 @@ func (g *gui) retryTransfer() {
 }
 
 func (g *gui) crossCopy() {
-	_, source, ok := g.selectedFile()
+	x, source, ok := g.selectedEntry()
 	if !ok {
-		g.fail(fmt.Errorf("先选择一个文件。"))
+		g.fail(fmt.Errorf("先选择一个文件或目录。"))
 		return
 	}
 	remote := g.browseRemote
@@ -294,7 +306,7 @@ func (g *gui) crossCopy() {
 			g.fail(fmt.Errorf("请填写目标云盘名:文件路径。"))
 			return
 		}
-		req := TransferRequest{Remote: remote, Path: source, TargetRemote: target, TargetPath: path}
+		req := TransferRequest{Remote: remote, Path: source, TargetRemote: target, TargetPath: path, Directory: x.IsDir}
 		if err := validateTransfer(req); err != nil {
 			g.fail(err)
 			return
@@ -348,4 +360,81 @@ func (g *gui) moveFile() {
 		g.showPage(3)
 		g.refreshTransfers()
 	})
+}
+
+const idUploadFolder = 730
+
+// Native folder picker; the user chooses an existing directory. Upload picks the source;
+// download picks a parent and creates a new directory named for the selected source.
+type browseInfo struct {
+	Owner, Root        uintptr
+	DisplayName, Title *uint16
+	Flags              uint32
+	Callback, Param    uintptr
+	Image              int32
+}
+
+func (g *gui) chooseFolder(title string) string {
+	var display [260]uint16
+	b := browseInfo{Owner: g.win, DisplayName: &display[0], Title: u(title), Flags: 0x1 | 0x40}
+	shell := syscall.NewLazyDLL("shell32.dll")
+	pidl, _, _ := shell.NewProc("SHBrowseForFolderW").Call(uintptr(unsafe.Pointer(&b)))
+	if pidl == 0 {
+		return ""
+	}
+	defer syscall.NewLazyDLL("ole32.dll").NewProc("CoTaskMemFree").Call(pidl)
+	buf := make([]uint16, 32768)
+	r, _, _ := shell.NewProc("SHGetPathFromIDListW").Call(pidl, uintptr(unsafe.Pointer(&buf[0])))
+	if r == 0 {
+		return ""
+	}
+	return syscall.UTF16ToString(buf)
+}
+func (g *gui) selectedEntry() (CloudEntry, string, bool) {
+	i := int32(send(g.fileList, lbGetSel, 0, 0))
+	if i < 0 || int(i) >= len(g.entries) {
+		return CloudEntry{}, "", false
+	}
+	x := g.entries[i]
+	p, e := safeChildPath(g.browsePath, x.Name)
+	return x, p, e == nil
+}
+func (g *gui) uploadFolder() {
+	if g.browseRemote == "" || !g.browseLoaded {
+		g.fail(fmt.Errorf("请先读取目标云盘目录。"))
+		return
+	}
+	local := g.chooseFolder("选择需要上传的完整目录")
+	if local == "" {
+		return
+	}
+	p, e := safeChildPath(g.browsePath, filepath.Base(local))
+	if e != nil {
+		g.fail(e)
+		return
+	}
+	if say(g.win, "确认上传目录", "将复制整个目录到 "+g.browseRemote+":"+p+"，不删除源、不覆盖已存在文件。继续？", 0x34) != 6 {
+		return
+	}
+	id, e := g.transferQueue.Enqueue(TransferRequest{Remote: g.browseRemote, Path: p, Local: local, Upload: true, Directory: true})
+	if e != nil {
+		g.fail(e)
+		return
+	}
+	set(g.status, fmt.Sprintf("目录上传任务 #%d 已排队。", id))
+	g.showPage(3)
+	g.refreshTransfers()
+}
+
+const idClearTasks = 731
+
+func (g *gui) clearCompleted() {
+	if say(g.win, "清理历史", "只删除本机已完成任务记录，不删除任何云端或本地文件。继续？", 0x34) != 6 {
+		return
+	}
+	if e := g.transferQueue.ClearCompleted(); e != nil {
+		g.fail(e)
+		return
+	}
+	g.refreshTransfers()
 }

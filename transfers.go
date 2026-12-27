@@ -20,6 +20,8 @@ type TransferRequest struct {
 	Upload                   bool
 	TargetRemote, TargetPath string
 	Move                     bool
+	Directory                bool
+	Resume                   bool
 }
 type TransferJob struct {
 	ID           int
@@ -30,11 +32,13 @@ type TransferJob struct {
 	Attempts     int
 }
 type TransferQueue struct {
-	mu      sync.Mutex
-	jobs    []TransferJob
-	next    int
-	running bool
-	engine  *Engine
+	mu           sync.Mutex
+	jobs         []TransferJob
+	next         int
+	running      bool
+	engine       *Engine
+	historyPath  string
+	historyError string
 }
 
 func NewTransferQueue(e *Engine) *TransferQueue { return &TransferQueue{engine: e} }
@@ -50,11 +54,18 @@ func (q *TransferQueue) Enqueue(req TransferRequest) (int, error) {
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if req.Resume {
+		return 0, errors.New("只有已失败/中断的目录任务可以手动恢复。")
+	}
 	if len(q.jobs) >= 100 {
-		return 0, errors.New("本次会话最多 100 项传输任务，请等待完成后重启工具。")
+		return 0, errors.New("任务历史最多 100 项，请等待队列空闲后清理已完成任务。")
 	}
 	q.next++
 	q.jobs = append(q.jobs, TransferJob{ID: q.next, Request: req, State: "等待", Total: -1})
+	if err := q.persist(); err != nil {
+		q.jobs = q.jobs[:len(q.jobs)-1]
+		return 0, err
+	}
 	q.start()
 	return q.next, nil
 }
@@ -63,12 +74,20 @@ func (q *TransferQueue) Retry(id int) error {
 	defer q.mu.Unlock()
 	for i := range q.jobs {
 		j := &q.jobs[i]
-		if j.ID == id && j.State == "失败" {
+		if j.ID == id && (j.State == "失败" || j.State == "中断") {
+			old := *j
+			if j.Request.Directory {
+				j.Request.Resume = true
+			}
 			j.State = "等待"
 			j.Error = ""
 			j.Bytes = 0
 			j.Total = -1
 			j.Speed = 0
+			if err := q.persist(); err != nil {
+				*j = old
+				return err
+			}
 			q.start()
 			return nil
 		}
@@ -99,9 +118,19 @@ func (q *TransferQueue) worker() {
 		j := q.jobs[idx]
 		q.jobs[idx].State = "执行中"
 		q.jobs[idx].Attempts++
+		if err := q.persist(); err != nil {
+			q.jobs[idx].State = "失败"
+			q.jobs[idx].Error = err.Error()
+			q.mu.Unlock()
+			continue
+		}
 		q.mu.Unlock()
 		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Hour)
-		err := q.engine.transferFile(ctx, j.Request, func(b, t int64, s float64) {
+		work := q.engine.transferFile
+		if j.Request.Directory {
+			work = q.engine.transferDirectory
+		}
+		err := work(ctx, j.Request, func(b, t int64, s float64) {
 			q.mu.Lock()
 			q.jobs[idx].Bytes = b
 			q.jobs[idx].Total = t
@@ -120,10 +149,16 @@ func (q *TransferQueue) worker() {
 			}
 		}
 		q.jobs[idx].Speed = 0
+		if err := q.persist(); err != nil {
+			q.jobs[idx].Error = "任务实际结果需手工核对；历史保存失败。"
+		}
 		q.mu.Unlock()
 	}
 }
 func validateTransfer(r TransferRequest) error {
+	if r.Directory && r.Move {
+		return errors.New("目录任务不支持移动或删除源目录。")
+	}
 	if r.Move && r.TargetRemote == "" {
 		return errors.New("移动必须指定同云盘目标。")
 	}

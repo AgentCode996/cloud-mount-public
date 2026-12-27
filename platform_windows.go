@@ -103,3 +103,36 @@ func setStartup(exe string, enabled bool) error {
 	_, err := regCommand("delete", startupKey, "/v", "CloudMount", "/f")
 	return err
 }
+
+func runProviderConsole(binary, config, name, kind string) error {
+	if !validName(name) || (kind != "drive" && kind != "onedrive" && kind != "dropbox") {
+		return fmt.Errorf("不支持的官方授权类型")
+	}
+	exe, err := syscall.UTF16PtrFromString(binary)
+	if err != nil {
+		return err
+	}
+	line, err := syscall.UTF16FromString(syscall.EscapeArg(binary) + " config create " + syscall.EscapeArg(name) + " " + kind + " --config " + syscall.EscapeArg(config))
+	if err != nil {
+		return err
+	}
+	var si syscall.StartupInfo
+	si.Cb = uint32(unsafe.Sizeof(si))
+	var pi syscall.ProcessInformation
+	if err = syscall.CreateProcess(exe, &line[0], nil, nil, false, 0x10, nil, nil, &si, &pi); err != nil {
+		return err
+	}
+	defer syscall.CloseHandle(pi.Process)
+	defer syscall.CloseHandle(pi.Thread)
+	if _, err = syscall.WaitForSingleObject(pi.Process, syscall.INFINITE); err != nil {
+		return err
+	}
+	var code uint32
+	if err = syscall.GetExitCodeProcess(pi.Process, &code); err != nil {
+		return err
+	}
+	if code != 0 {
+		return fmt.Errorf("授权配置退出代码 %d", code)
+	}
+	return nil
+}

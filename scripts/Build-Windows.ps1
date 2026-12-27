@@ -1,4 +1,4 @@
-param([string]$Version='2.1.0')
+param([string]$Version='2.2.0')
 $ErrorActionPreference='Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 if($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid semantic release version' }
@@ -58,3 +58,16 @@ try {
 $hash=(Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
 [IO.File]::WriteAllText((Join-Path $dist 'SHA256SUMS.txt'),"$hash  $(Split-Path $zip -Leaf)`n",(New-Object Text.UTF8Encoding($false)))
 Write-Host "Verified package: $zip"
+
+# Generate the standalone, current-user Setup.exe from the exact verified package.
+Copy-Item -LiteralPath $zip -Destination cmd/setup/distribution.zip -Force
+[IO.File]::WriteAllText((Join-Path (Get-Location) 'cmd/setup/distribution.sha256'),$hash,(New-Object Text.UTF8Encoding($false)))
+Push-Location cmd/setup
+try { & go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --manifest gui --product-version $Version --file-version $Version --product-name CloudMount --file-description 'CloudMount 安装向导' --original-filename CloudMount-Setup.exe --icon ../../assets/CloudMount.ico; if($LASTEXITCODE -ne 0){throw 'Setup resource generation failed'} } finally {Pop-Location}
+$setup=Join-Path $dist "CloudMount-v$Version-Setup.exe"
+& go build -tags setup_embed -buildvcs=false -trimpath -ldflags '-s -w -H=windowsgui' -o $setup ./cmd/setup
+if($LASTEXITCODE -ne 0){throw 'Setup compile failed'}
+$p=Start-Process -FilePath $setup -ArgumentList '--self-test' -WindowStyle Hidden -Wait -PassThru
+if($p.ExitCode -ne 0){throw 'Embedded setup package verification failed'}
+$setupHash=(Get-FileHash -Algorithm SHA256 -LiteralPath $setup).Hash.ToLowerInvariant()
+[IO.File]::WriteAllText((Join-Path $dist 'Setup-SHA256.txt'),"$setupHash  $(Split-Path $setup -Leaf)`n",(New-Object Text.UTF8Encoding($false)))

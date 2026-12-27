@@ -1,4 +1,12 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>CloudMount 工作台帮助</title><style>body{font:16px/1.8 "Microsoft YaHei",sans-serif;background:#eef4f9;color:#172f49;max-width:1020px;margin:25px auto;padding:28px;background:white}h1,h2{color:#1454a9}pre{white-space:pre-wrap;background:#eff4fa;padding:12px}a{color:#1454a9}img{max-width:100%;height:auto}</style><h1>CloudMount 2.1 · 使用手册</h1><h2>2.1.0 功能候选指南</h2><pre>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>CloudMount 工作台帮助</title><style>body{font:16px/1.8 "Microsoft YaHei",sans-serif;background:#eef4f9;color:#172f49;max-width:1020px;margin:25px auto;padding:28px;background:white}h1,h2{color:#1454a9}pre{white-space:pre-wrap;background:#eff4fa;padding:12px}a{color:#1454a9}img{max-width:100%;height:auto}</style><h1>CloudMount 2.2 · 使用手册</h1><h2>2.2.0 功能候选指南</h2><pre>
+
+- 新增统一「新增云账户」：选择 OneDrive、Google Drive、Dropbox 后，启动官方 rclone 对应 OAuth 配置控制台，由本人按服务商规则在浏览器授权。这里没有代登录、抓取 Cookie 或预设他人应用密钥，实际账号授权仍需本人完成。OpenList 独立服务接入可打开官方安装文档和管理页、自动补 `/dav/`、测试连接。国内专用网盘只连接本人已授权的 OpenList 网关，未直接支持的供应商不冒充已开通。
+- 文件页支持完整目录上传、下载、跨云目录复制。初次复制目标目录不得已存在；中断后显式重试可继续同一目标，以 immutable 保护不同内容，再执行 rclone check 单向核验（后端提供哈希时核对哈希，否则仅大小）。不递归删除或移动源目录；不宣称所有后端保留空目录、原子写入或绝对并发安全。目录下载暂存后创建新目录、逐文件无覆盖提交；需要目标文件系统支持硬链接（如 NTFS），失败可能留下本任务新建的部分目录，不影响已有文件。
+- 任务历史保存在当前用户本机配置目录 `tasks.json`（含远程名及本地路径，请勿分享），最多 100 项，可清理已完成记录。重启后所有未完成任务显示「中断」，必须先检查实际源和目标、明确重试；不会自动重新写入或删除。进程中进度仅实时显示。单文件任务若已留下目标仍拒绝覆盖。
+- `CloudMount-v2.2.0-Setup.exe` 为独立双击安装器，内置已校验 ZIP，严格文件目录与内部 SHA-256 检查，询问是否当前用户安装/更新，复用快捷方式、卸载入口与保留账户/缓存脚本。不会安装驱动、自动下载依赖或绕过系统 PowerShell 策略；未签名，系统警告应按正规安全策略处理。也可继续使用 ZIP 手动安装或便携运行。
+- 本候选的真实回环 WebDAV/S3 完整目录上传、允许显式恢复、跨协议复制、下载内容验证及持久任务重启中断测试在云端通过。新版 UI、Setup 和官方 OAuth 真实账户流程待 Windows 独立验收。v2.1.0 的真实 Windows 固定盘/网络盘只读、可写盘写读改删回传、安全卸载及隐藏界面自检已验收。
+
+</pre><h2>2.1.0 功能候选指南</h2><pre>
 
 - 概览增加 SMB（已授权局域网共享）与 S3（兼容 HTTPS 端点、用户自己的密钥）配置入口；OpenList、坚果云、通用 WebDAV 原入口仍可用。其他受支持的服务 OAuth 使用 rclone 官方配置控制台，在浏览器按平台正规流程授权。不提供无授权的 UC、迅雷、夸克、百度、光鸭直连接口。
 - 文件页可上传、下载、新建目录、单文件删除、同云盘单文件移动/重命名及跨云单文件复制。每次云端写入/删除/移动须明确确认；不覆盖已存在文件，不递归删除目录。跨云复制保留源文件。目标路径必须属于已经配置的账号；不要在其他应用同时修改目标。对支持条件写入的云服务也不宣称全平台原子无覆盖；rclone 做预检查及 immutable / ignore-existing 防护。下载先写同目录临时文件并核对大小，再用无覆盖硬链接提交；需要本地文件系统支持硬链接（如 NTFS），不满足则明确失败，不覆盖。

@@ -519,6 +519,8 @@ func wndProc(h, m, w, l uintptr) uintptr {
 				g.statsRefresh()
 			case idUpload:
 				g.uploadFile()
+			case idUploadFolder:
+				g.uploadFolder()
 			case idDownload:
 				g.downloadFile()
 			case idNewFolder:
@@ -527,6 +529,8 @@ func wndProc(h, m, w, l uintptr) uintptr {
 				g.deleteFile()
 			case idTransferRefresh:
 				g.refreshTransfers()
+			case idClearTasks:
+				g.clearCompleted()
 			case idRetry:
 				g.retryTransfer()
 			case idProtocol:
@@ -566,7 +570,7 @@ func wndProc(h, m, w, l uintptr) uintptr {
 			case idUpdate:
 				g.updateDialog()
 			case idDAV:
-				g.davDialog()
+				g.accountWizard()
 			case idConfigure:
 				g.manageRemotes()
 			case idRefresh:
@@ -659,7 +663,7 @@ func main() {
 		icon, _, _ = pIcon.Call(0, 32512)
 	}
 	g := &gui{inst: inst, scale: 96, engine: NewEngine(bin, filepath.Join(data, "config", "rclone.conf"), filepath.Join(data, "cache")), results: make(chan func(), 4), dir: dir, exe: exe}
-	g.transferQueue = NewTransferQueue(g.engine)
+	g.transferQueue = NewPersistentTransferQueue(g.engine, filepath.Join(data, "tasks.json"))
 	g.accountStates = map[string]string{}
 	g.settingsPath = filepath.Join(data, "preferences.json")
 	g.settings, _ = loadSettings(g.settingsPath)
