@@ -1,0 +1,15 @@
+OpenList v4.2.10 — independently executed original official Windows x64 component
+Copyright: OpenListTeam and individual contributors, with original upstream notices in the corresponding source.
+License: GNU Affero General Public License v3.0; see OpenList-AGPL-3.0.txt (verbatim upstream LICENSE).
+Release: https://github.com/OpenListTeam/OpenList/releases/tag/v4.2.10
+Binary: https://github.com/OpenListTeam/OpenList/releases/download/v4.2.10/openlist-windows-amd64.zip
+Binary ZIP SHA256: e5317fb186a541558421ffebd4b0b9579d0292f9e884025f0b85994bbf6c7c81
+Corresponding upstream tag: https://github.com/OpenListTeam/OpenList/tree/v4.2.10 (release commit 7c26f10)
+Source archive: https://github.com/OpenListTeam/OpenList/archive/refs/tags/v4.2.10.tar.gz
+Build scripts, dependency and frontend pins: https://github.com/OpenListTeam/OpenList/tree/v4.2.10/.github/workflows
+Exact released Linux version command independently reported backend v4.2.10 / commit 7c26f10 and WebVersion v4.2.10.
+Frontend corresponding source: https://github.com/OpenListTeam/OpenList-Frontend/archive/refs/tags/v4.2.10.tar.gz
+Backend archive SHA256: 4e45a675ee4719a98038a64f0f2095bd82146bb7342466f42d2407f5d3e701f7
+Frontend archive SHA256: b847ca699a497efd43b8c2b512bb278e7c36466cf3f49be809797eb3a8b1de9f
+Both verbatim upstream source archives provided separately with private offline candidate. Backend build.sh uses latest frontend release dynamically; to reproduce this published version, use frontend tag v4.2.10 rather than current latest; use go.mod/go.sum and frontend lockfiles with original build instructions. This source companion is not represented as a complete independent rebuild attestation or public redistribution clearance.
+CloudMount does not modify, link, embed its proprietary interfaces, or impose CloudMount's PolyForm terms on OpenList. It invokes this original independent executable and interoperates by its HTTP/WebDAV service. The independent OpenList component is licensed by its own AGPL-3.0 terms. This package is a private user acceptance candidate, not authorized as a public binary release.

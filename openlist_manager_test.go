@@ -100,22 +100,33 @@ func TestLiveOpenListManaged(t *testing.T) {
 	if err != nil || created.Code != 200 {
 		t.Fatalf("fixture storage not created (code %d)", created.Code)
 	}
+	choices, err := m.authorizedStorages(ctx, gatewayProvider{Label: "Synthetic", Driver: "Local", Enabled: true}, pw)
+	if err != nil || len(choices) != 1 || choices[0].MountPath != "/fixture" {
+		t.Fatal("authorized specific-storage list failed", err)
+	}
+	selected, err := providerStorageEndpoint(m, choices[0].MountPath)
+	if err != nil || testDAV(ctx, DAVOpenList, selected, "admin", pw) != nil {
+		t.Fatal("selected storage WebDAV verification failed", err)
+	}
+	if _, err = m.authorizedStorages(ctx, gatewayProvider{Label: "Other", Driver: "Unlisted", Enabled: true}, pw); err == nil {
+		t.Fatal("unrelated provider storage leaked")
+	}
 	rclone := os.Getenv("CLOUDMOUNT_RCLONE_TEST")
 	if rclone != "" {
 		engine := NewEngine(rclone, filepath.Join(m.Root, "cm-fixture.conf"), filepath.Join(m.Root, "cm-cache"))
 		defer engine.Close(ctx)
-		if err := engine.ConfigureDAV(ctx, DAVOpenList, "managed", m.URL(), "admin", pw, false); err != nil {
+		if err := engine.ConfigureDAV(ctx, DAVOpenList, "managed", selected, "admin", pw, false); err != nil {
 			t.Fatal("bridge config", err)
 		}
 		if err = engine.TestSavedRemote(ctx, "managed"); err != nil {
 			t.Fatal("bridge root", err)
 		}
-		list, err := engine.ListEntries(ctx, "managed", "fixture")
+		list, err := engine.ListEntries(ctx, "managed", "")
 		if err != nil || len(list) != 1 || list[0].Name != "fixture.txt" {
 			t.Fatal("bridge listing", err)
 		}
 		dst := filepath.Join(m.Root, "download.txt")
-		if err = engine.transferFile(ctx, TransferRequest{Remote: "managed", Path: "fixture/fixture.txt", Local: dst}, func(int64, int64, float64) {}); err != nil {
+		if err = engine.transferFile(ctx, TransferRequest{Remote: "managed", Path: "fixture.txt", Local: dst}, func(int64, int64, float64) {}); err != nil {
 			t.Fatal("bridge download", err)
 		}
 		if got, err := os.ReadFile(dst); err != nil || string(got) != "openlist bridge fixture" {
@@ -136,4 +147,51 @@ func TestLiveOpenListManaged(t *testing.T) {
 		t.Fatal(e)
 	}
 	t.Log("Actual official OpenList v4.2.10 isolated loopback startup, synthetic admin authorization, stop and restart verified")
+}
+
+func TestBundledOpenListArchive(t *testing.T) {
+	archive := os.Getenv("CLOUDMOUNT_OPENLIST_ARCHIVE_TEST")
+	if archive == "" {
+		t.Skip("requires exact official Windows archive")
+	}
+	m := NewOpenListManager(t.TempDir())
+	m.BundledArchive = archive
+	if !m.hasBundled() {
+		t.Fatal("missing bundled archive")
+	}
+	if e := InstallOpenListArchive(archive, m.Binary); e != nil {
+		t.Fatal(e)
+	}
+	if !matchesSHA256(m.Binary, OpenListWindowsSHA) {
+		t.Fatal("extracted bytes differ")
+	}
+	if e := InstallOpenListArchive(archive, m.Binary); e != nil {
+		t.Fatal("repeat extraction", e)
+	}
+	if e := os.Remove(m.Binary); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.WriteFile(m.Binary, []byte("sentinel existing unknown component"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	if e := InstallOpenListArchive(archive, m.Binary); e == nil {
+		t.Fatal("unknown component overwritten")
+	}
+	if b, _ := os.ReadFile(m.Binary); string(b) != "sentinel existing unknown component" {
+		t.Fatal("sentinel changed")
+	}
+}
+func TestProviderStorageScope(t *testing.T) {
+	m := NewOpenListManager(t.TempDir())
+	for _, p := range []string{"/", "/../bad", "/a//b", "/a/./b", "/a\\b", "https://external.example"} {
+		if _, e := providerStorageEndpoint(m, p); e == nil {
+			t.Fatal("unsafe path accepted")
+		}
+	}
+	if u, e := providerStorageEndpoint(m, "/已授权/网盘"); e != nil || !strings.HasPrefix(u, m.URL()+"/dav/") {
+		t.Fatal("valid scope rejected", e)
+	}
+	if gatewayProviders[4].Enabled || gatewayProviders[5].Enabled || gatewayProviders[6].Enabled {
+		t.Fatal("unsupported providers enabled")
+	}
 }

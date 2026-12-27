@@ -3,7 +3,13 @@ $target = Join-Path $env:LOCALAPPDATA 'Programs\CloudMount'
 $destExe = Join-Path $target 'CloudMount.exe'
 if (Get-Process CloudMount -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $destExe}) {throw 'Close CloudMount before installing.'}
 if (Get-Process rclone -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq (Join-Path $target 'rclone.exe')}) {throw 'Safely unmount all CloudMount drives before upgrading.'}
-$files = @('CloudMount.exe','CloudMount.ico','Help.html','ConfigurationGuide.png','README.md','CHANGELOG.md','THIRD_PARTY.txt','LICENSE','NOTICE','rclone-COPYING.txt','GO-LICENSES.txt','Get-Rclone.cmd','Get-Rclone.ps1','Install.cmd','Install.ps1','Uninstall.ps1','Uninstall.exe','SHA256SUMS.txt')
+$files = @('CloudMount.exe','CloudMount.ico','Help.html','ConfigurationGuide.png','README.md','CHANGELOG.md','THIRD_PARTY.txt','LICENSE','NOTICE','rclone-COPYING.txt','GO-LICENSES.txt','Get-Rclone.cmd','Get-Rclone.ps1','Install.cmd','Install.ps1','Uninstall.ps1','Uninstall.exe','SHA256SUMS.txt','OpenList-AGPL-3.0.txt','OpenList-SOURCE.txt')
+$ol='openlist-v4.2.10-windows-amd64.zip'
+if(Test-Path -LiteralPath (Join-Path $PSScriptRoot $ol)){
+ if((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $PSScriptRoot $ol)).Hash -ne 'e5317fb186a541558421ffebd4b0b9579d0292f9e884025f0b85994bbf6c7c81'){throw 'Official OpenList archive mismatch'}
+ if((Test-Path -LiteralPath (Join-Path $target $ol)) -and (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $target $ol)).Hash -ne 'e5317fb186a541558421ffebd4b0b9579d0292f9e884025f0b85994bbf6c7c81'){throw 'Existing different OpenList archive; not overwritten'}
+ $files+=@($ol)
+}
 foreach ($file in $files) { if (!(Test-Path -LiteralPath (Join-Path $PSScriptRoot $file))) {throw "Incomplete package: $file"} }
 $checked=@{}
 foreach ($line in Get-Content -LiteralPath (Join-Path $PSScriptRoot 'SHA256SUMS.txt')) {
@@ -37,7 +43,7 @@ foreach ($lnk in @((Join-Path $desktop 'CloudMount.lnk'),(Join-Path $group 'Clou
 }
 $key='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CloudMount'
 New-Item -Path $key -Force|Out-Null
-$props=@{DisplayName='CloudMount';DisplayVersion='2.3.1';Publisher='CloudMount';InstallLocation=$target;DisplayIcon=(Join-Path $target 'CloudMount.ico');UninstallString=('"'+(Join-Path $target 'Uninstall.exe')+'"')}
+$props=@{DisplayName='CloudMount';DisplayVersion='2.4.0';Publisher='CloudMount';InstallLocation=$target;DisplayIcon=(Join-Path $target 'CloudMount.ico');UninstallString=('"'+(Join-Path $target 'Uninstall.exe')+'"')}
 foreach($name in $props.Keys) {New-ItemProperty -Path $key -Name $name -Value $props[$name] -PropertyType String -Force|Out-Null}
 New-ItemProperty -Path $key -Name NoModify -Value 1 -PropertyType DWord -Force|Out-Null
 Write-Host "Installed: $target"

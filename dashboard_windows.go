@@ -112,7 +112,7 @@ func (g *gui) dashboard() {
 	g.label("主题：", 210, 365, 130, 30)
 	g.themeChoice = g.control("COMBOBOX", "", 0x3|wsTabstop, 350, 361, 240, 150, idTheme)
 	combo(g.themeChoice, []string{"跟随系统", "浅色", "深色"}, themeLabel(g.settings.Theme))
-	g.label("高级配置请在云盘概览的管理配置中打开。请勿共享 rclone 配置文件。", 210, 420, 740, 60)
+	g.label("独立组件：OpenList "+OpenListVersion+"（AGPL-3.0） · rclone 1.76.1。高级配置在云盘概览；请勿共享本机凭据配置。", 210, 420, 740, 60)
 	g.pageBuilding = false
 	g.showPage(0)
 	g.applyTheme()

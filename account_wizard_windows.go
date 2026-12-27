@@ -9,6 +9,17 @@ import (
 
 var wizardWindow, wizardList, wizardInfo uintptr
 var wizardRegistered bool
+
+func init() {
+	for _, p := range gatewayProviders {
+		label := p.Label + " · OpenList 开放平台"
+		if !p.Enabled {
+			label = p.Label + " · 暂未支持正规授权"
+		}
+		wizardOptions = append(wizardOptions, label)
+	}
+}
+
 var wizardOptions = []string{"OpenList 聚合（国内网盘已授权网关）", "Microsoft OneDrive · 官方 OAuth", "Google Drive · 官方 OAuth", "Dropbox · 官方 OAuth", "坚果云 · 官方 WebDAV 应用密码", "通用 HTTPS WebDAV", "SMB / S3 或其他官方 rclone 后端"}
 
 func (g *gui) accountWizard() {
@@ -43,7 +54,7 @@ func (g *gui) accountWizard() {
 	send(wizardList, lbSetSel, 0, 0)
 	wizardInfo = g.label("", 20, 290, 710, 76)
 	g.control("BUTTON", "下一步", wsTabstop, 20, 380, 170, 40, 841)
-	g.control("BUTTON", "OpenList 官方安装", wsTabstop, 200, 380, 240, 40, 842)
+	g.control("BUTTON", "OpenList 官方帮助", wsTabstop, 200, 380, 240, 40, 842)
 	g.control("BUTTON", "取消", wsTabstop, 450, 380, 170, 40, 843)
 	g.win = parent
 	wizardDescribe()
@@ -64,8 +75,12 @@ func wizardDescribe() {
 		set(wizardInfo, "使用坚果云的第三方应用密码；不是常规登录密码。")
 	case 5:
 		set(wizardInfo, "填写服务商正式授权的 HTTPS WebDAV 地址。")
-	default:
+	case 6:
 		set(wizardInfo, "配置 SMB 或兼容 S3；更多官方后端可打开 rclone 官方交互配置。")
+	default:
+		if i >= 7 && int(i)-7 < len(gatewayProviders) {
+			set(wizardInfo, gatewayProviders[int(i)-7].Description)
+		}
 	}
 }
 func wizardClose() { pEnable.Call(app.win, 1); pDestroy.Call(wizardWindow); wizardWindow = 0 }
@@ -90,6 +105,16 @@ func wizardProc(h, m, w, l uintptr) uintptr {
 		case 841:
 			i := int32(send(wizardList, lbGetSel, 0, 0))
 			if i < 0 || i >= int32(len(wizardOptions)) {
+				return 0
+			}
+			if i >= 7 {
+				p := gatewayProviders[int(i)-7]
+				if !p.Enabled {
+					say(h, Product, p.Description, 0x40)
+					return 0
+				}
+				wizardClose()
+				app.openListDialogFor(&p)
 				return 0
 			}
 			wizardClose()

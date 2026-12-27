@@ -118,6 +118,26 @@ func Lock(target string) (func(), error) {
 
 // File installation is staged in the destination volume; old known files are
 // backed up and restored on failure. Unknown files (rclone/config) are untouched.
+const OpenListArchiveName = "openlist-v4.2.10-windows-amd64.zip"
+const OpenListArchiveHash = "e5317fb186a541558421ffebd4b0b9579d0292f9e884025f0b85994bbf6c7c81"
+
+func checkedArchive(p string) bool {
+	if plainPath(p) != nil {
+		return false
+	}
+	f, e := os.Open(p)
+	if e != nil {
+		return false
+	}
+	defer f.Close()
+	fi, e := f.Stat()
+	if e != nil || !fi.Mode().IsRegular() || fi.Size() != 59999218 {
+		return false
+	}
+	h := sha256.New()
+	_, e = io.Copy(h, f)
+	return e == nil && fmt.Sprintf("%x", h.Sum(nil)) == OpenListArchiveHash
+}
 func InstallFiles(target string, files map[string][]byte, l *log.Logger) error {
 	if !filepath.IsAbs(target) {
 		return errors.New("目标必须是绝对路径")
@@ -130,6 +150,14 @@ func InstallFiles(target string, files map[string][]byte, l *log.Logger) error {
 	}
 	if e := os.MkdirAll(target, 0700); e != nil {
 		return fmt.Errorf("创建安装目录：%w", e)
+	}
+	if _, ok := files[OpenListArchiveName]; ok {
+		p := filepath.Join(target, OpenListArchiveName)
+		if _, e := os.Lstat(p); e == nil && !checkedArchive(p) {
+			return errors.New("安装目录已有不同的 OpenList 发行包，未覆盖；请核对现有组件")
+		} else if e != nil && !os.IsNotExist(e) {
+			return e
+		}
 	}
 	stage, e := os.MkdirTemp(target, ".cm-install-")
 	if e != nil {
@@ -453,7 +481,7 @@ func Unregister(target string, l *log.Logger) error {
 	return nil
 }
 
-var OwnedNames = []string{"CloudMount.exe", "CloudMount.ico", "Help.html", "ConfigurationGuide.png", "README.md", "CHANGELOG.md", "THIRD_PARTY.txt", "LICENSE", "NOTICE", "rclone-COPYING.txt", "GO-LICENSES.txt", "Get-Rclone.cmd", "Get-Rclone.ps1", "Install.cmd", "Install.ps1", "Uninstall.ps1", "SHA256SUMS.txt", "Uninstall.exe"}
+var OwnedNames = []string{"CloudMount.exe", "CloudMount.ico", "Help.html", "ConfigurationGuide.png", "README.md", "CHANGELOG.md", "THIRD_PARTY.txt", "LICENSE", "NOTICE", "rclone-COPYING.txt", "GO-LICENSES.txt", "Get-Rclone.cmd", "Get-Rclone.ps1", "Install.cmd", "Install.ps1", "Uninstall.ps1", "SHA256SUMS.txt", "Uninstall.exe", "OpenList-AGPL-3.0.txt", "OpenList-SOURCE.txt"}
 
 func RemoveFiles(target string, skipSelf bool, l *log.Logger) error {
 	if e := plainPath(target); e != nil {
@@ -471,7 +499,12 @@ func RemoveFiles(target string, skipSelf bool, l *log.Logger) error {
 			return fmt.Errorf("卸载 %s：%w", n, e)
 		}
 	}
-	l.Print("Owned files removed; rclone, account settings, task history, and caches preserved")
+	if p := filepath.Join(target, OpenListArchiveName); checkedArchive(p) {
+		if e := os.Remove(p); e != nil {
+			return e
+		}
+	}
+	l.Print("Owned files removed; rclone, independent OpenList extracted data/config, account settings, task history, and caches preserved")
 	return nil
 }
 

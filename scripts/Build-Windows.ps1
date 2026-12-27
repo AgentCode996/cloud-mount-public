@@ -1,4 +1,4 @@
-param([string]$Version='2.3.1')
+param([string]$Version='2.4.0',[switch]$BundleOpenList)
 $ErrorActionPreference='Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 if($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid semantic release version' }
@@ -41,11 +41,19 @@ try { & go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --manifest
 if($LASTEXITCODE -ne 0){throw 'Native uninstall build failed'}
 $package=Join-Path $dist 'package'
 New-Item -ItemType Directory -Force -Path $package | Out-Null
-$files=@('README.md','CHANGELOG.md','Help.html','ConfigurationGuide.png','Install.cmd','Install.ps1','Uninstall.ps1','THIRD_PARTY.txt','LICENSE','NOTICE','rclone-COPYING.txt','GO-LICENSES.txt','Get-Rclone.cmd','Get-Rclone.ps1')
+$files=@('README.md','CHANGELOG.md','Help.html','ConfigurationGuide.png','Install.cmd','Install.ps1','Uninstall.ps1','THIRD_PARTY.txt','LICENSE','NOTICE','rclone-COPYING.txt','GO-LICENSES.txt','Get-Rclone.cmd','Get-Rclone.ps1','OpenList-AGPL-3.0.txt','OpenList-SOURCE.txt')
 foreach($file in $files) {if($file -eq 'ConfigurationGuide.png'){Copy-Item -LiteralPath assets/ConfigurationGuide.png -Destination (Join-Path $package $file) -Force}else{Copy-Item -LiteralPath $file -Destination (Join-Path $package $file) -Force}}
 Copy-Item -LiteralPath $exe -Destination (Join-Path $package 'CloudMount.exe') -Force
 Copy-Item -LiteralPath $uninstall -Destination (Join-Path $package 'Uninstall.exe') -Force
 Copy-Item -LiteralPath assets/CloudMount.ico -Destination (Join-Path $package 'CloudMount.ico') -Force
+if($BundleOpenList) {
+ $olname='openlist-v4.2.10-windows-amd64.zip'
+ $ol=Join-Path $deps $olname
+ if(-not (Test-Path $ol)){Invoke-WebRequest -Uri 'https://github.com/OpenListTeam/OpenList/releases/download/v4.2.10/openlist-windows-amd64.zip' -OutFile $ol}
+ if((Get-Item $ol).Length -ne 59999218 -or (Get-FileHash -Algorithm SHA256 $ol).Hash -ne 'e5317fb186a541558421ffebd4b0b9579d0292f9e884025f0b85994bbf6c7c81'){throw 'Official OpenList archive mismatch'}
+ Copy-Item -LiteralPath $ol -Destination (Join-Path $package $olname) -Force
+ $files+=@($olname)
+}
 $names=@($files+@('CloudMount.exe','CloudMount.ico','Uninstall.exe')) | Sort-Object
 $checksums=foreach($file in $names) { "$( (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $package $file)).Hash.ToLowerInvariant() )  $file" }
 [IO.File]::WriteAllLines((Join-Path $package 'SHA256SUMS.txt'),$checksums,(New-Object Text.UTF8Encoding($false)))

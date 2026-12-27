@@ -675,6 +675,7 @@ func main() {
 	g := &gui{inst: inst, scale: 96, engine: NewEngine(bin, filepath.Join(data, "config", "rclone.conf"), filepath.Join(data, "cache")), results: make(chan func(), 4), dir: dir, exe: exe}
 	g.transferQueue = NewPersistentTransferQueue(g.engine, filepath.Join(data, "tasks.json"))
 	g.openList = NewOpenListManager(filepath.Join(data, "openlist-managed"))
+	g.openList.BundledArchive = filepath.Join(dir, OpenListBundledName)
 	g.testMode = uiSelfTest
 	g.accountStates = map[string]string{}
 	g.settingsPath = filepath.Join(data, "preferences.json")

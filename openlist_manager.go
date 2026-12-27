@@ -20,6 +20,7 @@ import (
 )
 
 const OpenListVersion = "v4.2.10"
+const OpenListBundledName = "openlist-v4.2.10-windows-amd64.zip"
 const OpenListReleaseURL = "https://github.com/OpenListTeam/OpenList/releases/download/v4.2.10/openlist-windows-amd64.zip"
 const OpenListArchiveSHA = "e5317fb186a541558421ffebd4b0b9579d0292f9e884025f0b85994bbf6c7c81"
 const OpenListWindowsSHA = "23578aabc8e04770fc75b705e7ad50f7391b03f6ec7f68957fa89b7b03b3761d"
@@ -134,15 +135,41 @@ func InstallOpenListArchive(archive, dest string) error {
 }
 
 type OpenListManager struct {
-	mu           sync.Mutex
-	Root, Binary string
-	Port         int
-	cmd          *exec.Cmd
-	done         chan struct{}
+	mu             sync.Mutex
+	Root, Binary   string
+	BundledArchive string
+	Port           int
+	cmd            *exec.Cmd
+	done           chan struct{}
 }
 
 func NewOpenListManager(root string) *OpenListManager {
 	return &OpenListManager{Root: root, Binary: filepath.Join(root, "bin", "openlist.exe"), Port: 5244}
+}
+func (m *OpenListManager) hasBundled() bool {
+	if m.BundledArchive == "" {
+		return false
+	}
+	f, e := os.Lstat(m.BundledArchive)
+	return e == nil && f.Mode().IsRegular()
+}
+func (m *OpenListManager) PrepareBundled() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.verified() {
+		return nil
+	}
+	if !m.hasBundled() {
+		return errors.New("未找到内置官方 OpenList 发行包")
+	}
+	if m.cmd != nil {
+		select {
+		case <-m.done:
+		default:
+			return errors.New("独立 OpenList 正运行，未更改组件")
+		}
+	}
+	return InstallOpenListArchive(m.BundledArchive, m.Binary)
 }
 func (m *OpenListManager) verified() bool {
 	if runtime.GOOS == "windows" {

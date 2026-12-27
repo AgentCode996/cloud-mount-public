@@ -1,4 +1,4 @@
-# CloudMount 云盘挂载 2.3.1 · 用户向导候选
+# CloudMount 云盘挂载 2.4.0 · 用户向导候选
 Windows 10/11 x64 桌面工具。把**已获授权的**云盘通过官方 rclone 后端挂载为本地固定盘或本地网络盘。需先安装 WinFsp 官方驱动。默认只读，避免误删；可写模式需确认，使用写缓存并检查待上传队列后才允许卸载。
 
 正式公开源码：[AgentCode996/cloud-mount](https://github.com/AgentCode996/cloud-mount)；问题反馈：[Issues](https://github.com/AgentCode996/cloud-mount/issues)。公开源码仓库并非自动更新服务，默认更新源仍未配置。
@@ -11,12 +11,16 @@ Windows 10/11 x64 桌面工具。把**已获授权的**云盘通过官方 rclone
 
 本仓库是基于已维护稳定版本重新整理的独立公共源码快照。早期私有版本、旧发行包及不完整的第三方再分发资产不在这里。公开版支持已获授权的 OpenList 独立服务、坚果云及通用 HTTPS WebDAV，也保留 rclone 的其他官方配置方式。仍不提供 UC、迅雷、夸克、百度、光鸭专用直连；rclone 独立由官方获取。
 
-## 2.3.1 · 第一次使用：选择网盘、官方授权、挂载
+## 2.4.0 · 内置 OpenList 与具体网盘入口
+私有离线候选的 Setup 内含官方 OpenList v4.2.10 原始 Windows x64 ZIP，首次进入 OpenList 管理向导自动校验解包，不需额外获取。软件不会自动启动开服务、登录或覆盖不同安装的组件。用户自行点击启动（127.0.0.1），在官方管理页按正规授权方式添加对应开放平台驱动，返回后用本机 admin 密码选择已授权储存目录，软件自动生成地址与名称并检查只读连接。管理员密码保存在 rclone 本机配置中（混淆而非加密），不要共享配置；如需限制权限，可走普通网关使用单独 WebDAV 用户。百度支持 official 下载模式；夸克 QuarkOpen、115 Open、123 Open 需相应合法官方授权。未证明合法直接接入的光鸭、UC、迅雷暂不启用。
+原始 OpenList 组件 AGPL-3.0，与 CloudMount 的 PolyForm Noncommercial 独立；参见 OpenList-AGPL-3.0.txt 和 OpenList-SOURCE.txt。公共源码构建默认轻量、不提交或发布第三方二进制，经过授权后可在 Windows 云构建执行 `./scripts/Build-Windows.ps1 -Version 2.4.0 -BundleOpenList` 生成私有离线候选。WinFsp/rclone 独立前置条件不变。
+
+## 2.4.0 · 第一次使用：选择网盘、官方授权、挂载
 
 1. 双击原生 Setup.exe，安装后打开 CloudMount。首次需独立官方 rclone 与 WinFsp（已有组件无需重装）。原生安装器沿用已在 Windows 实机通过的 2.2.1，不依赖 PowerShell。
 2. 点「新增云账户」，选择 OneDrive、Google Drive 或 Dropbox，程序自动分配内部名称，无需输入别名。按弹出的服务商官方浏览器页面自己登录、批准授权。CloudMount 仅处理本机已认证 rclone 非交互 JSON 状态，不抓 Cookie、不读取浏览器密码、不展示令牌。6分钟未完成可取消，清理临时配置。OneDrive 若有多个驱动器需自行选择；Google rclone 共享客户端在 2026 年退役，可能需要你自己已注册的官方客户端 ID/Secret（只在确实需要时输入）；未开通的账号不会假称已连接。
 3. 完成授权后自动检查根目录；确认可读才提示连接成功，并进入挂载页，建议空闲盘符、默认只读，可自行选择目录和固定盘/网络盘；点击挂载才执行。账号配置保存不等于已经挂载。
-4. 国内云盘：新增云账户 → OpenList 聚合 → 「获取官方组件」或导入官方 ZIP（独立官方 v4.2.10，约60MB，不随 CloudMount 发布）。应用严格校验官方发行 ZIP 和解包 EXE SHA-256、仅在独立目录启动 `127.0.0.1:5244`，不得公网绑定，不启用其他监听服务。首次自设本机管理密码，账号 admin；打开管理页，按照各网盘服务商正规授权规则添加自己的存储，再分配专用 WebDAV 用户。返回 CloudMount 点击「连接已授权网盘」，地址与名称自动生成，输入 OpenList 已授权用户凭据、测试连接、保存、挂载。使用现有合法网关也可。OpenList 是独立 AGPL-3.0 程序，不嵌入或重新分发其源代码/二进制。
+4. 国内云盘：新增云账户 → OpenList 聚合 → 「获取官方组件」或导入官方 ZIP（独立官方 v4.2.10；离线候选已附原版ZIP，轻量版可主动获取）。应用严格校验官方发行 ZIP 和解包 EXE SHA-256、仅在独立目录启动 `127.0.0.1:5244`，不得公网绑定，不启用其他监听服务。首次自设本机管理密码，账号 admin；打开管理页，按照各网盘服务商正规授权规则添加自己的存储，再分配专用 WebDAV 用户。返回 CloudMount 点击「连接已授权网盘」，地址与名称自动生成，输入 OpenList 已授权用户凭据、测试连接、保存、挂载。使用现有合法网关也可。OpenList 是独立 AGPL-3.0 程序，未链接合并；私有离线包附原版官方ZIP与许可/对应源，公共仓库无二进制。
 5. 文件页浏览、上传、下载与复制；传输页看真实队列、缓存与失败重试。完成后安全卸载；OpenList 运行时须先确认其后台任务停止，再点停止服务。Windows 服务停止目前终止本工具启动的独立进程，不能保证未完成后台任务安全结束，请勿在传输中停止。
 
 ### 已验证与待验证
@@ -64,13 +68,13 @@ Windows 10/11 x64 桌面工具。把**已获授权的**云盘通过官方 rclone
 ## 推荐：OpenList 聚合多个云盘（独立服务）
 ![CloudMount 配置图文预览（按源代码复刻，非实机截图）](assets/ConfigurationGuide.png)
 
-1. 从 [OpenList 官方安装文档](https://openlistteam.github.io/OpenList-Docs/guide/installation/desktop) 获取并独立启动服务；CloudMount 不内置或自动下载 OpenList，不收集网盘 Cookie，不绕过平台授权。按 OpenList 官方指引在其管理页面添加已获授权的存储。
+1. 从 [OpenList 官方安装文档](https://openlistteam.github.io/OpenList-Docs/guide/installation/desktop) 获取并独立启动服务；轻量版不会自动下载 OpenList，私有离线候选已附官方原包，不收集网盘 Cookie，不绕过平台授权。按 OpenList 官方指引在其管理页面添加已获授权的存储。
 2. 在 OpenList 后台为 CloudMount 创建权限最小的用户，并开启「WebDAV 读取」。写入须由用户自行开启 WebDAV 管理及相关文件操作权限；建议先用只读。
 3. CloudMount 点击「添加云盘」，选 OpenList，服务地址默认 http://127.0.0.1:5244；远程仅 HTTPS。本地 localhost 自动规范为 127.0.0.1，自动补 /dav/（反代前缀和已填写 /dav/ 会保留）。填写 OpenList 用户账户与密码，不是各网盘的登录密码。可打开配置的 OpenList 管理页、官方文档。
 4. 点击「测试连接」，确认后只向填写的地址发 Depth:0 WebDAV PROPFIND，不写文件、不列文件名、不跟随重定向、不经过代理。成功表示根目录可读，不代表获得写权限或实际盘符已挂载。
 5. 保存后在主界面选择该配置，点击「选择目录」，浏览其只读子目录并选择目标，根目录可留空。选择空闲盘符、本地固定驱动器或网络驱动器、保持只读，然后点击挂载。可写模式需另行明确确认，按需选择 VFS 缓存上限，卸载前确认写缓存无待上传。
 6. 「管理配置」显示已保存云盘名称，可新增、编辑新版管理的配置（重新输入授权凭据）、测试根目录、删除本机配置。旧版其他协议可使用高级 rclone 配置；本机删除不会删除云端文件，已有挂载时拒绝删除。「操作记录」仅在本次运行保留最近状态，不记录密码，不是实时传输列表。
-OpenList 官方 [WebDAV 权限与地址说明](https://openlistteam.github.io/OpenList-Docs/guide/advanced/webdav)。OpenList 是独立 AGPL-3.0 服务，本项目不包含其代码、资源或二进制，也不提供任何第三方账号的非官方授权捷径。
+OpenList 官方 [WebDAV 权限与地址说明](https://openlistteam.github.io/OpenList-Docs/guide/advanced/webdav)。OpenList 是独立 AGPL-3.0 服务，公共源码仓库不包含其程序代码、资源或二进制，也不提供任何第三方账号的非官方授权捷径。
 
 ## 坚果云 / 通用 WebDAV / 其他配置
 坚果云预设固定官方 https://dav.jianguoyun.com/dav/，填坚果云账户及官方安全选项生成的第三方应用密码（不是账号登录密码）。[官方使用说明](https://help.jianguoyun.com/?p=2622)。
@@ -106,6 +110,6 @@ v1.0.3 使用云端 Linux 的真实同版 rclone RC 验证配置创建、修改�
 
 ## 开发与正式发行
 仓库仅包含源代码、图标、文档和构建脚本；不包含 rclone 二进制、用户配置、账号令牌和本地产物。Windows x64 构建使用 Go 1.27.5，从 rclone 官方下载地址拉取固定版本并核对 SHA-256 仅用于测试；发行 ZIP 不含该二进制。GO-LICENSES.txt 包含 Go 1.27.5 运行时和 Windows 构建所用 vendored 库的官方许可声明，THIRD_PARTY.txt 记录依赖来源。
-- Windows 开发环境：安装 Go 1.27.5 后执行 `./scripts/Build-Windows.ps1 -Version 2.3.1`。
+- Windows 开发环境：安装 Go 1.27.5 后执行 `./scripts/Build-Windows.ps1 -Version 2.4.0`。
 - GitHub Actions：main、PR、标签和手动触发只在临时运行器构建、测试、自检、压缩并核对 SHA-256；不会上传安装包或自动建立 Release。公开二进制需权利人另行明确授权后手动发布。
 - 私有 GitHub 仓库的 Release 不等于公开更新源：更新客户端目前仅支持可直接访问的可信 HTTPS JSON 清单与 ZIP，未内嵌 GitHub 令牌。用户尚未授权更新服务时，不配置更新源。

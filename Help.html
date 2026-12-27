@@ -1,9 +1,9 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>CloudMount 工作台帮助</title><style>body{font:16px/1.8 "Microsoft YaHei",sans-serif;background:#eef4f9;color:#172f49;max-width:1020px;margin:25px auto;padding:28px;background:white}h1,h2{color:#1454a9}pre{white-space:pre-wrap;background:#eff4fa;padding:12px}a{color:#1454a9}img{max-width:100%;height:auto}</style><h1>CloudMount 2.3 · 使用手册</h1><h2>2.3.1 新手操作指南</h2><p>若微软网页显示成功但软件报错，请查看“授权阶段”和“原因”，它能区分令牌交换、磁盘检查与根目录连接。不要分享账号、令牌、回调地址或私有链接。个人及工作/学校 OneDrive 请选择第一个磁盘类型；只有使用 SharePoint 时选择对应选项。</p><pre>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>CloudMount 工作台帮助</title><style>body{font:16px/1.8 "Microsoft YaHei",sans-serif;background:#eef4f9;color:#172f49;max-width:1020px;margin:25px auto;padding:28px;background:white}h1,h2{color:#1454a9}pre{white-space:pre-wrap;background:#eff4fa;padding:12px}a{color:#1454a9}img{max-width:100%;height:auto}</style><h1>CloudMount 2.4 · 使用手册</h1><h2>2.4.0 新手操作指南</h2><p>私有离线版内置官方独立 OpenList v4.2.10，选择具体云盘时首次自动检验并解包。点击启动、打开管理页使用合法官方开放平台授权，返回选择可用储存目录即可自动连接。不会自动启动服务器或登录。百度仅 official，光鸭/UC/迅雷未验证正规授权暂不可用。组件许可、源码：<a href="OpenList-AGPL-3.0.txt">AGPL-3.0</a>，<a href="OpenList-SOURCE.txt">对应源码与构建</a>。</p><p>若微软网页显示成功但软件报错，请查看“授权阶段”和“原因”，它能区分令牌交换、磁盘检查与根目录连接。不要分享账号、令牌、回调地址或私有链接。个人及工作/学校 OneDrive 请选择第一个磁盘类型；只有使用 SharePoint 时选择对应选项。</p><pre>
 
 1. 双击原生 Setup.exe，安装后打开 CloudMount。首次需独立官方 rclone 与 WinFsp（已有组件无需重装）。原生安装器沿用已在 Windows 实机通过的 2.2.1，不依赖 PowerShell。
 2. 点「新增云账户」，选择 OneDrive、Google Drive 或 Dropbox，程序自动分配内部名称，无需输入别名。按弹出的服务商官方浏览器页面自己登录、批准授权。CloudMount 仅处理本机已认证 rclone 非交互 JSON 状态，不抓 Cookie、不读取浏览器密码、不展示令牌。6分钟未完成可取消，清理临时配置。OneDrive 若有多个驱动器需自行选择；Google rclone 共享客户端在 2026 年退役，可能需要你自己已注册的官方客户端 ID/Secret（只在确实需要时输入）；未开通的账号不会假称已连接。
 3. 完成授权后自动检查根目录；确认可读才提示连接成功，并进入挂载页，建议空闲盘符、默认只读，可自行选择目录和固定盘/网络盘；点击挂载才执行。账号配置保存不等于已经挂载。
-4. 国内云盘：新增云账户 → OpenList 聚合 → 「获取官方组件」或导入官方 ZIP（独立官方 v4.2.10，约60MB，不随 CloudMount 发布）。应用严格校验官方发行 ZIP 和解包 EXE SHA-256、仅在独立目录启动 `127.0.0.1:5244`，不得公网绑定，不启用其他监听服务。首次自设本机管理密码，账号 admin；打开管理页，按照各网盘服务商正规授权规则添加自己的存储，再分配专用 WebDAV 用户。返回 CloudMount 点击「连接已授权网盘」，地址与名称自动生成，输入 OpenList 已授权用户凭据、测试连接、保存、挂载。使用现有合法网关也可。OpenList 是独立 AGPL-3.0 程序，不嵌入或重新分发其源代码/二进制。
+4. 国内云盘：新增云账户 → OpenList 聚合 → 「获取官方组件」或导入官方 ZIP（独立官方 v4.2.10；离线候选已附原版ZIP，轻量版可主动获取）。应用严格校验官方发行 ZIP 和解包 EXE SHA-256、仅在独立目录启动 `127.0.0.1:5244`，不得公网绑定，不启用其他监听服务。首次自设本机管理密码，账号 admin；打开管理页，按照各网盘服务商正规授权规则添加自己的存储，再分配专用 WebDAV 用户。返回 CloudMount 点击「连接已授权网盘」，地址与名称自动生成，输入 OpenList 已授权用户凭据、测试连接、保存、挂载。使用现有合法网关也可。OpenList 是独立 AGPL-3.0 程序，未链接合并；私有离线包附原版官方ZIP与许可/对应源，公共仓库无二进制。
 5. 文件页浏览、上传、下载与复制；传输页看真实队列、缓存与失败重试。完成后安全卸载；OpenList 运行时须先确认其后台任务停止，再点停止服务。Windows 服务停止目前终止本工具启动的独立进程，不能保证未完成后台任务安全结束，请勿在传输中停止。
 
 ### 已验证与待验证
@@ -46,13 +46,13 @@
 <h2>官方 rclone 组件（v1.0.1）</h2>
 <p>发行包不再附带第三方 rclone.exe 重新分发；构建和测试仍使用原版官方组件。安装后可运行应用目录中的 Get-Rclone.cmd，由你主动下载固定的官方 rclone 1.76.1 ZIP 并核验官方 SHA-256 及解压后的 exe；也可在有网络的电脑先下载官方 ZIP，离线用 PowerShell 运行 Get-Rclone.ps1 -ArchivePath &quot;D:\...\rclone-v1.76.1-windows-amd64.zip&quot;。脚本不会覆盖已有未核验文件。官方 ZIP： https://downloads.rclone.org/v1.76.1/rclone-v1.76.1-windows-amd64.zip 。校验清单： https://downloads.rclone.org/v1.76.1/SHA256SUMS 。ZIP SHA-256 为 dd427474e0cdb8bf1461c742340c893f153ec7bede92e5c1c80659248ec1dfa8；exe SHA-256 为 a85e45ea173c71fba29698c784a2af6173a3baafc522e67b409c3de6c4ad80c7。也可以自行按官方清单核验并把 exe 放到 CloudMount.exe 同目录。已有 v1.0.0 官方引擎且哈希匹配的用户无需重新下载。程序仅启动匹配的该官方版本，安装/升级不会自动联网，不会覆盖不匹配的组件；卸载保留独立组件与账户数据。云盘实际访问仍需相应网络。</p>
 <h2>推荐：OpenList 聚合多个云盘（独立服务）</h2>
-<p>1. 从 <a href="https://openlistteam.github.io/OpenList-Docs/guide/installation/desktop">OpenList 官方安装文档</a> 获取并独立启动服务；CloudMount 不内置或自动下载 OpenList，不收集网盘 Cookie，不绕过平台授权。按 OpenList 官方指引在其管理页面添加已获授权的存储。</p>
+<p>1. 从 <a href="https://openlistteam.github.io/OpenList-Docs/guide/installation/desktop">OpenList 官方安装文档</a> 获取并独立启动服务；轻量版不会自动下载 OpenList，私有离线候选已附官方原包，不收集网盘 Cookie，不绕过平台授权。按 OpenList 官方指引在其管理页面添加已获授权的存储。</p>
 <p>2. 在 OpenList 后台为 CloudMount 创建权限最小的用户，并开启「WebDAV 读取」。写入须由用户自行开启 WebDAV 管理及相关文件操作权限；建议先用只读。</p>
 <p>3. CloudMount 点击「添加云盘」，选 OpenList，服务地址默认 http://127.0.0.1:5244；远程仅 HTTPS。本地 localhost 自动规范为 127.0.0.1，自动补 /dav/（反代前缀和已填写 /dav/ 会保留）。填写 OpenList 用户账户与密码，不是各网盘的登录密码。可打开配置的 OpenList 管理页、官方文档。</p>
 <p>4. 点击「测试连接」，确认后只向填写的地址发 Depth:0 WebDAV PROPFIND，不写文件、不列文件名、不跟随重定向、不经过代理。成功表示根目录可读，不代表获得写权限或实际盘符已挂载。</p>
 <p>5. 保存后在主界面选择该配置，点击「选择目录」，浏览其只读子目录并选择目标，根目录可留空。选择空闲盘符、本地固定驱动器或网络驱动器、保持只读，然后点击挂载。可写模式需另行明确确认，按需选择 VFS 缓存上限，卸载前确认写缓存无待上传。</p>
 <p>6. 「管理配置」显示已保存云盘名称，可新增、编辑新版管理的配置（重新输入授权凭据）、测试根目录、删除本机配置。旧版其他协议可使用高级 rclone 配置；本机删除不会删除云端文件，已有挂载时拒绝删除。「操作记录」仅在本次运行保留最近状态，不记录密码，不是实时传输列表。</p>
-<p>OpenList 官方 <a href="https://openlistteam.github.io/OpenList-Docs/guide/advanced/webdav">WebDAV 权限与地址说明</a>。OpenList 是独立 AGPL-3.0 服务，本项目不包含其代码、资源或二进制，也不提供任何第三方账号的非官方授权捷径。</p>
+<p>OpenList 官方 <a href="https://openlistteam.github.io/OpenList-Docs/guide/advanced/webdav">WebDAV 权限与地址说明</a>。OpenList 是独立 AGPL-3.0 服务，公共源码仓库不包含其程序代码、资源或二进制，也不提供任何第三方账号的非官方授权捷径。</p>
 <h2>坚果云 / 通用 WebDAV / 其他配置</h2>
 <p>坚果云预设固定官方 https://dav.jianguoyun.com/dav/，填坚果云账户及官方安全选项生成的第三方应用密码（不是账号登录密码）。<a href="https://help.jianguoyun.com/?p=2622">官方使用说明</a>。</p>
 <p>其他已授权服务使用「通用 HTTPS WebDAV」；更高级的官方 rclone 后端点击「管理配置 → 高级 rclone 配置」。配置保存于当前用户的本机 rclone 配置文件；rclone 密码混淆不等于加密，可在高级配置中使用其官方加密方式，勿分享配置文件。GUI 编辑不读取已有密码，需重新输入。</p>
