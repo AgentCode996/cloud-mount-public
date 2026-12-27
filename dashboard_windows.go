@@ -315,6 +315,9 @@ func (g *gui) statsRefresh() {
 						if q.OutOfSpace {
 							line += " · 缓存空间不足"
 						}
+						if q.MetadataUnsafe {
+							line += " · 有未同步或未知缓存（不可卸载）"
+						}
 					}
 				}
 				send(g.statsList, lbAdd, 0, ptr(line))

@@ -149,6 +149,10 @@ func TestWindowsWritableMountSmoke(t *testing.T) {
 		t.Fatal(e)
 	}
 	addr := startFixtureServer(t, bin, fixture, "webdav", "--baseurl", "/dav", "--user", "fixture", "--pass", "test-only")
+	trace := newFixtureTrace(t, addr)
+	trace.holdPut.Store(true)
+	addr = trace.server.URL
+	defer func() { t.Log("synthetic backend methods/status/duration:", trace.summary()) }()
 	e := NewEngine(bin, filepath.Join(root, "test.conf"), filepath.Join(root, "cache"))
 	ctx, c := context.WithTimeout(context.Background(), 120*time.Second)
 	defer c()
@@ -173,9 +177,31 @@ func TestWindowsWritableMountSmoke(t *testing.T) {
 	if er := e.ConfigureDAV(ctx, DAVOpenList, "fixture", addr, "fixture", "test-only", false); er != nil {
 		t.Fatal(er)
 	}
-	if er := e.Mount(ctx, Profile{Remote: "fixture", Drive: "W:", ReadOnly: false, CacheGiB: 1}); er != nil {
-		t.Fatal(er)
+	profile := Profile{Remote: "fixture", Drive: "W:", ReadOnly: false, CacheGiB: 1}
+	diagnostic := os.Getenv("CLOUDMOUNT_WINDOWS_ASYNC_DIAGNOSTIC") == "YES"
+	if diagnostic {
+		// Test-only reference to old asynchronous policy. Only the synthetic
+		// temporary account/unused W: can reach this path.
+		if err := e.Start(ctx); err != nil {
+			t.Fatal(err)
+		}
+		params := mountParams(profile)
+		params["vfsOpt"].(map[string]any)["WriteBack"] = "5s"
+		var result struct{ MountPoint string }
+		e.mu.Lock()
+		err := e.rc.Call(ctx, "mount/mount", params, &result)
+		if err == nil {
+			e.active["W:"] = profile
+			e.mountPoints["W:"] = "W:"
+		}
+		e.mu.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+	} else if err := e.Mount(ctx, profile); err != nil {
+		t.Fatal(err)
 	}
+
 	for i := 0; i < 60 && !occupied("W:"); i++ {
 		time.Sleep(200 * time.Millisecond)
 	}
@@ -216,7 +242,46 @@ func TestWindowsWritableMountSmoke(t *testing.T) {
 		time.Sleep(200 * time.Millisecond)
 	}
 	if _, er := os.Stat(actual); !os.IsNotExist(er) {
-		t.Fatal("remote deletion not verified")
+		t.Fatalf("remote deletion not verified; oldAsync=%v actual successful backend DELETE=%d", diagnostic, trace.successfulDeletes())
+	}
+	if trace.successfulDeletes() < 1 {
+		t.Fatal("delete not observed at real backend")
+	}
+	if !diagnostic {
+		// Close and delete directly, without looking at the fixture or queue
+		// in between. No artificial delay or flush polling hides the race.
+		immediate := `W:\immediate.txt`
+		if er := os.WriteFile(immediate, []byte("immediate fixture"), 0600); er != nil {
+			t.Fatal(er)
+		}
+		if er := os.Remove(immediate); er != nil {
+			t.Fatal(er)
+		}
+		if _, er := os.Stat(filepath.Join(fixture, "immediate.txt")); !os.IsNotExist(er) {
+			t.Fatal("immediate deletion not verified")
+		}
+		if trace.successfulDeletes() < 2 {
+			t.Fatal("immediate backend DELETE not observed")
+		}
+		if os.Getenv("CLOUDMOUNT_WINDOWS_DELETE_FAILURE_TEST") == "YES" {
+			rejected := filepath.Join("W:\\", "rejected-delete.txt")
+			if err := os.WriteFile(rejected, []byte("failure fixture"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			trace.rejectDelete.Store(true)
+			err := os.Remove(rejected)
+			trace.rejectDelete.Store(false)
+			if b, er := os.ReadFile(filepath.Join(fixture, "rejected-delete.txt")); er != nil || string(b) != "failure fixture" {
+				t.Fatal("rejected delete unexpectedly changed backend")
+			}
+			if err == nil {
+				t.Fatal("Windows reported success for rejected backend DELETE")
+			}
+			if err = os.Remove(rejected); err != nil {
+				t.Fatal("explicit synthetic delete retry failed", err)
+			}
+			t.Log("synthetic backend 429 DELETE returned filesystem error, explicit retry verified")
+		}
 	}
 	if er := e.Unmount(ctx, "W:"); er != nil {
 		t.Fatal("safe unmount", er)

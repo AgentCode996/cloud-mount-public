@@ -85,6 +85,7 @@ type MountQueue struct {
 	Pending, Uploading, Errors int
 	BytesUsed                  int64
 	OutOfSpace                 bool
+	MetadataUnsafe             bool
 }
 
 // StatusSnapshot reads counters from the authenticated local engine only. It
@@ -106,11 +107,12 @@ func (e *Engine) StatusSnapshot(ctx context.Context) (TransferSnapshot, error) {
 		} else {
 			var v struct {
 				DiskCache *struct {
-					UploadsQueued     int   `json:"uploadsQueued"`
-					UploadsInProgress int   `json:"uploadsInProgress"`
-					ErroredFiles      int   `json:"erroredFiles"`
-					BytesUsed         int64 `json:"bytesUsed"`
-					OutOfSpace        bool  `json:"outOfSpace"`
+					UploadsQueued     int    `json:"uploadsQueued"`
+					UploadsInProgress int    `json:"uploadsInProgress"`
+					ErroredFiles      int    `json:"erroredFiles"`
+					BytesUsed         int64  `json:"bytesUsed"`
+					OutOfSpace        bool   `json:"outOfSpace"`
+					PathMeta          string `json:"pathMeta"`
 				} `json:"diskCache"`
 			}
 			if e.rc.Call(ctx, "vfs/stats", map[string]any{"fs": p.Remote + ":" + p.Path}, &v) == nil && v.DiskCache != nil {
@@ -120,6 +122,7 @@ func (e *Engine) StatusSnapshot(ctx context.Context) (TransferSnapshot, error) {
 				q.Errors = v.DiskCache.ErroredFiles
 				q.BytesUsed = v.DiskCache.BytesUsed
 				q.OutOfSpace = v.DiskCache.OutOfSpace
+				q.MetadataUnsafe = checkDirtyVFSMetadata(ctx, e.Cache, v.DiskCache.PathMeta) != nil
 			}
 		}
 		s.Mounts = append(s.Mounts, q)

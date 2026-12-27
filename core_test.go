@@ -49,6 +49,9 @@ func TestMountModes(t *testing.T) {
 			t.Fatal(m)
 		}
 		p.ReadOnly = false
+		if mountParams(p)["vfsOpt"].(map[string]any)["WriteBack"] != "0s" {
+			t.Fatal("writable close must commit synchronously")
+		}
 		if mountParams(p)["vfsOpt"].(map[string]any)["CacheMode"] != "writes" {
 			t.Fatal("missing write cache")
 		}

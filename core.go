@@ -22,7 +22,7 @@ import (
 	"unicode"
 )
 
-const Version = "2.5.1"
+const Version = "2.5.2"
 const Product = "CloudMount 云盘挂载"
 
 type Profile struct {
@@ -83,7 +83,7 @@ func mountParams(p Profile) map[string]any {
 	}
 	return map[string]any{"fs": p.Remote + ":" + p.Path, "mountPoint": p.Drive,
 		"mountOpt": map[string]any{"NetworkMode": p.Network},
-		"vfsOpt":   map[string]any{"ReadOnly": p.ReadOnly, "CacheMode": cacheMode, "CacheMaxSize": fmt.Sprintf("%dG", p.CacheGiB), "WriteBack": "5s"}}
+		"vfsOpt":   map[string]any{"ReadOnly": p.ReadOnly, "CacheMode": cacheMode, "CacheMaxSize": fmt.Sprintf("%dG", p.CacheGiB), "WriteBack": "0s"}}
 }
 func parseRemotes(b []byte) []string {
 	result := []string{}
@@ -344,13 +344,15 @@ func (e *Engine) Mount(ctx context.Context, p Profile) error {
 type VFSStats struct {
 	InUse     int `json:"inUse"`
 	DiskCache *struct {
-		UploadsInProgress int `json:"uploadsInProgress"`
-		UploadsQueued     int `json:"uploadsQueued"`
-		ErroredFiles      int `json:"erroredFiles"`
+		UploadsInProgress int    `json:"uploadsInProgress"`
+		UploadsQueued     int    `json:"uploadsQueued"`
+		ErroredFiles      int    `json:"erroredFiles"`
+		PathMeta          string `json:"pathMeta"`
+		OutOfSpace        bool   `json:"outOfSpace"`
 	} `json:"diskCache"`
 }
 
-func checkSafeUnmount(ctx context.Context, rc RC, p Profile) error {
+func checkSafeUnmount(ctx context.Context, rc RC, p Profile, cacheRoot ...string) error {
 	if p.ReadOnly {
 		return nil
 	}
@@ -361,8 +363,16 @@ func checkSafeUnmount(ctx context.Context, rc RC, p Profile) error {
 	if s.DiskCache == nil {
 		return errors.New("无法核实写缓存，请先等待所有写入完成。")
 	}
+	if s.DiskCache.OutOfSpace {
+		return errors.New("写缓存空间不足，已拒绝卸载。请释放空间并确认远端写入。")
+	}
 	if s.DiskCache.UploadsInProgress > 0 || s.DiskCache.UploadsQueued > 0 || s.DiskCache.ErroredFiles > 0 {
 		return fmt.Errorf("写缓存仍有待上传 %d、上传中 %d 或错误 %d 的文件，已拒绝卸载。请等待上传成功。", s.DiskCache.UploadsQueued, s.DiskCache.UploadsInProgress, s.DiskCache.ErroredFiles)
+	}
+	if len(cacheRoot) > 0 {
+		if err := checkDirtyVFSMetadata(ctx, cacheRoot[0], s.DiskCache.PathMeta); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -376,7 +386,7 @@ func (e *Engine) Unmount(ctx context.Context, drive string) error {
 	if e.rc == nil {
 		return errors.New("挂载引擎不可用，没有强制卸载。")
 	}
-	if err := checkSafeUnmount(ctx, e.rc, p); err != nil {
+	if err := checkSafeUnmount(ctx, e.rc, p, e.Cache); err != nil {
 		return err
 	}
 	point := e.mountPoints[drive]
