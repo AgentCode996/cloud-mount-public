@@ -23,11 +23,13 @@ type DAVMeta struct {
 }
 
 type Settings struct {
-	Theme      string             `json:"theme,omitempty"`
-	DAV        map[string]DAVMeta `json:"managed_dav,omitempty"`
-	UpdateURL  string             `json:"update_url,omitempty"`
-	AutoMount  *Profile           `json:"login_readonly_mount,omitempty"`
-	AutoMounts []Profile          `json:"login_readonly_mounts,omitempty"`
+	Theme       string             `json:"theme,omitempty"`
+	DAV         map[string]DAVMeta `json:"managed_dav,omitempty"`
+	UpdateURL   string             `json:"update_url,omitempty"`
+	AutoMount   *Profile           `json:"login_readonly_mount,omitempty"`
+	AutoMounts  []Profile          `json:"login_readonly_mounts,omitempty"`
+	BackupPlans []BackupPlan       `json:"backup_plans,omitempty"`
+	Limits      TransferLimits     `json:"transfer_limits"`
 }
 
 func loadSettings(path string) (Settings, error) {
@@ -47,6 +49,20 @@ func loadSettings(path string) (Settings, error) {
 		s.AutoMount = nil
 	}
 	s.AutoMounts = filterRestores(s.AutoMounts)
+	s.Limits = s.Limits.effective()
+	if len(s.BackupPlans) > 20 {
+		s.BackupPlans = nil
+	} else {
+		seen := map[string]bool{}
+		valid := []BackupPlan{}
+		for _, p := range s.BackupPlans {
+			if validateBackup(p) == nil && !seen[p.ID] {
+				valid = append(valid, p)
+				seen[p.ID] = true
+			}
+		}
+		s.BackupPlans = valid
+	}
 	if s.Theme != "light" && s.Theme != "dark" {
 		s.Theme = ""
 	}
@@ -59,6 +75,17 @@ func saveSettings(path string, s Settings) error {
 	if len(filterRestores(s.AutoMounts)) != len(s.AutoMounts) {
 		return errors.New("自动恢复仅允许不同盘符的合法只读配置。")
 	}
+	if len(s.BackupPlans) > 20 {
+		return errors.New("最多保存20个备份计划。")
+	}
+	seen := map[string]bool{}
+	for _, p := range s.BackupPlans {
+		if validateBackup(p) != nil || seen[p.ID] {
+			return errors.New("备份计划格式异常")
+		}
+		seen[p.ID] = true
+	}
+	s.Limits = s.Limits.effective()
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}

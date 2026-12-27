@@ -75,7 +75,7 @@ func (m *OpenListManager) authorizedStorages(ctx context.Context, p gatewayProvi
 			return nil, errors.New("本机储存列表请求失败")
 		}
 		req.Header.Set("Authorization", auth.Data.Token)
-		res, e = c.Do(req)
+		res, e = readWithBackoff(ctx, c, func() (*http.Request, error) { return req.Clone(ctx), nil })
 		if e != nil {
 			return nil, errors.New("本机储存列表连接失败")
 		}

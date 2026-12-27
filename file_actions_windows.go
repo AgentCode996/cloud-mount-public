@@ -260,7 +260,16 @@ func (g *gui) refreshTransfers() {
 		if j.Request.Directory {
 			op += "目录"
 		}
+		if j.Request.Backup != nil {
+			op = "增量备份"
+		}
 		line := fmt.Sprintf("#%d %s · %s · %s · %s / %s · 尝试%d", j.ID, op, j.State, filepath.Base(j.Request.Path), sizeText(j.Bytes), sizeText(j.Total), j.Attempts)
+		if j.Request.Backup != nil {
+			line += " · " + j.Request.Backup.ID
+		}
+		if j.Summary != "" {
+			line += " · " + j.Summary
+		}
 		if j.State == "执行中" {
 			line += " · " + sizeText(int64(j.Speed)) + "/s"
 		}

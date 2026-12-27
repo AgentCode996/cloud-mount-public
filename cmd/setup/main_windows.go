@@ -154,7 +154,7 @@ func main() {
 	if e = installwin.CopyAdjacentEngine(setupPath, target, l); e != nil {
 		l.Printf("Optional rclone: %v", e)
 	}
-	if e = installwin.Register(target, "2.4.0", l); e != nil {
+	if e = installwin.Register(target, "2.5.0", l); e != nil {
 		fail("创建快捷方式与卸载入口（文件已安装，可重试）", e)
 		return
 	}

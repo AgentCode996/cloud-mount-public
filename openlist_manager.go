@@ -131,7 +131,28 @@ func InstallOpenListArchive(archive, dest string) error {
 	if _, err = os.Lstat(dest); !os.IsNotExist(err) {
 		return errors.New("目标已经存在，未覆盖")
 	}
-	return os.Rename(f.Name(), dest)
+	// Claim a new file without replacing even if another process races us.
+	if err := os.Link(f.Name(), dest); err == nil {
+		return nil
+	}
+	out, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return errors.New("无法安全独占目标文件，未覆盖")
+	}
+	from, err := os.Open(f.Name())
+	if err != nil {
+		out.Close()
+		os.Remove(dest)
+		return err
+	}
+	_, err = io.Copy(out, from)
+	from.Close()
+	ce := out.Close()
+	if err != nil || ce != nil || !matchesSHA256(dest, OpenListWindowsSHA) {
+		os.Remove(dest)
+		return errors.New("组件提交校验失败")
+	}
+	return nil
 }
 
 type OpenListManager struct {

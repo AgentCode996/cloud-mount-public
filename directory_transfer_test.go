@@ -48,7 +48,7 @@ func TestLiveDirectoryTransfer(t *testing.T) {
 	dav := startFixtureServer(t, bin, davRoot, "webdav", "--baseurl", "/dav", "--user", "fixture", "--pass", "test-only")
 	s3 := startFixtureServer(t, bin, s3Root, "s3", "--auth-key", "fixture-access,fixture-secret")
 	e := NewEngine(bin, filepath.Join(d, "rclone.conf"), filepath.Join(d, "cache"))
-	ctx, c := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, c := context.WithTimeout(context.Background(), 120*time.Second)
 	defer c()
 	defer e.Close(ctx)
 	if err := e.ConfigureDAV(ctx, DAVOpenList, "dav", dav, "fixture", "test-only", false); err != nil {

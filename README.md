@@ -1,4 +1,4 @@
-# CloudMount 云盘挂载 2.4.0 · 用户向导候选
+# CloudMount 云盘挂载 2.5.0 · 自动备份候选
 Windows 10/11 x64 桌面工具。把**已获授权的**云盘通过官方 rclone 后端挂载为本地固定盘或本地网络盘。需先安装 WinFsp 官方驱动。默认只读，避免误删；可写模式需确认，使用写缓存并检查待上传队列后才允许卸载。
 
 正式公开源码：[AgentCode996/cloud-mount](https://github.com/AgentCode996/cloud-mount)；问题反馈：[Issues](https://github.com/AgentCode996/cloud-mount/issues)。公开源码仓库并非自动更新服务，默认更新源仍未配置。
@@ -11,9 +11,14 @@ Windows 10/11 x64 桌面工具。把**已获授权的**云盘通过官方 rclone
 
 本仓库是基于已维护稳定版本重新整理的独立公共源码快照。早期私有版本、旧发行包及不完整的第三方再分发资产不在这里。公开版支持已获授权的 OpenList 独立服务、坚果云及通用 HTTPS WebDAV，也保留 rclone 的其他官方配置方式。仍不提供 UC、迅雷、夸克、百度、光鸭专用直连；rclone 独立由官方获取。
 
+## 2.5.0 · 自动备份与传输限流
+打开「传输与缓存 → 自动备份计划」，选本地源目录或已授权源云盘及目录、目标云盘与明确的相对目录，选择间隔并勾选启用（默认不启用）；保存需明确授权。点击立即运行可先检查，任务页可查看新增、相同跳过、新版本和同账号复用尝试、失败或取消；删除计划不删除任何文件。工具关闭不会执行定时计划，错过的周期合并，失败/中断后先手动重试核对。不要让同一物理云盘的不同别名构成循环；不要用本工具的映射盘符作为本地源。
+备份采用追加式文件归档：目标相同SHA256跳过，不同内容保留原文件，新增版本放在 `.cloudmount-versions/<完整SHA256>/<相对路径>`；不会同步删除。默认只处理文件（不单独保留空目录）。优先合法原生远端 SHA256；没有强摘要会流式下载核验并消耗网络流量。相同内容仅在此计划已核验范围内尝试正规同账号复制，是否服务器端完成由后端决定，跨云可能普通传输。不会以同名、大小、时间戳冒充内容相同或承诺通用秒传。请定期实际恢复重要备份并确认内容。
+「设置与帮助 → 传输限流设置」可调整目录任务并发文件、上下行KiB/s、API速率。默认1个并发文件/2048上传/4096下载/2请求每秒。一个队列活动任务；常驻与任务进程各分一半配置总预算，独立OpenList后端/其他软件流量不受限制。后端实际分块、内部重试行为另受服务商规则约束，不能承诺精确速度或绝不封号。可见的HTTP Retry-After有有限退避；底层不可见限流停止，不盲目绕过，等待官方恢复后显式重试。
+
 ## 2.4.0 · 内置 OpenList 与具体网盘入口
 私有离线候选的 Setup 内含官方 OpenList v4.2.10 原始 Windows x64 ZIP，首次进入 OpenList 管理向导自动校验解包，不需额外获取。软件不会自动启动开服务、登录或覆盖不同安装的组件。用户自行点击启动（127.0.0.1），在官方管理页按正规授权方式添加对应开放平台驱动，返回后用本机 admin 密码选择已授权储存目录，软件自动生成地址与名称并检查只读连接。管理员密码保存在 rclone 本机配置中（混淆而非加密），不要共享配置；如需限制权限，可走普通网关使用单独 WebDAV 用户。百度支持 official 下载模式；夸克 QuarkOpen、115 Open、123 Open 需相应合法官方授权。未证明合法直接接入的光鸭、UC、迅雷暂不启用。
-原始 OpenList 组件 AGPL-3.0，与 CloudMount 的 PolyForm Noncommercial 独立；参见 OpenList-AGPL-3.0.txt 和 OpenList-SOURCE.txt。公共源码构建默认轻量、不提交或发布第三方二进制，经过授权后可在 Windows 云构建执行 `./scripts/Build-Windows.ps1 -Version 2.4.0 -BundleOpenList` 生成私有离线候选。WinFsp/rclone 独立前置条件不变。
+原始 OpenList 组件 AGPL-3.0，与 CloudMount 的 PolyForm Noncommercial 独立；参见 OpenList-AGPL-3.0.txt 和 OpenList-SOURCE.txt。公共源码构建默认轻量、不提交或发布第三方二进制，经过授权后可在 Windows 云构建执行 `./scripts/Build-Windows.ps1 -Version 2.5.0 -BundleOpenList` 生成私有离线候选。WinFsp/rclone 独立前置条件不变。
 
 ## 2.4.0 · 第一次使用：选择网盘、官方授权、挂载
 
@@ -110,6 +115,6 @@ v1.0.3 使用云端 Linux 的真实同版 rclone RC 验证配置创建、修改�
 
 ## 开发与正式发行
 仓库仅包含源代码、图标、文档和构建脚本；不包含 rclone 二进制、用户配置、账号令牌和本地产物。Windows x64 构建使用 Go 1.27.5，从 rclone 官方下载地址拉取固定版本并核对 SHA-256 仅用于测试；发行 ZIP 不含该二进制。GO-LICENSES.txt 包含 Go 1.27.5 运行时和 Windows 构建所用 vendored 库的官方许可声明，THIRD_PARTY.txt 记录依赖来源。
-- Windows 开发环境：安装 Go 1.27.5 后执行 `./scripts/Build-Windows.ps1 -Version 2.4.0`。
+- Windows 开发环境：安装 Go 1.27.5 后执行 `./scripts/Build-Windows.ps1 -Version 2.5.0`。
 - GitHub Actions：main、PR、标签和手动触发只在临时运行器构建、测试、自检、压缩并核对 SHA-256；不会上传安装包或自动建立 Release。公开二进制需权利人另行明确授权后手动发布。
 - 私有 GitHub 仓库的 Release 不等于公开更新源：更新客户端目前仅支持可直接访问的可信 HTTPS JSON 清单与 ZIP，未内嵌 GitHub 令牌。用户尚未授权更新服务时，不配置更新源。

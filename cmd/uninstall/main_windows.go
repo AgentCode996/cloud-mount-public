@@ -21,6 +21,10 @@ func main() {
 		if e != nil {
 			os.Exit(2)
 		}
+		exe, _ := os.Executable()
+		if strings.EqualFold(filepath.Dir(exe), p) {
+			os.Exit(3)
+		}
 		l, closeLog := installwin.TestLog(p, "uninstall-isolated")
 		defer closeLog()
 		e = installwin.RemoveFiles(p, false, l)

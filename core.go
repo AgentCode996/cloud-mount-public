@@ -22,7 +22,7 @@ import (
 	"unicode"
 )
 
-const Version = "2.4.0"
+const Version = "2.5.0"
 const Product = "CloudMount 云盘挂载"
 
 type Profile struct {
@@ -174,6 +174,7 @@ type Engine struct {
 	Binary      string
 	Config      string
 	Cache       string
+	Limits      TransferLimits
 	mu          sync.Mutex
 	process     *exec.Cmd
 	rc          *client
@@ -243,7 +244,7 @@ func (e *Engine) Start(ctx context.Context) error {
 		return err
 	}
 	c := &client{endpoint: "http://" + addr, user: "cloudmount", password: pw, http: &http.Client{Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("禁止本地控制器重定向") }}}
-	cmd := exec.Command(e.Binary, "rcd", "--config", e.Config, "--cache-dir", e.Cache, "--rc-addr", addr, "--rc-user", "cloudmount", "--log-level", "ERROR")
+	cmd := exec.Command(e.Binary, append([]string{"rcd", "--config", e.Config, "--cache-dir", e.Cache, "--rc-addr", addr, "--rc-user", "cloudmount", "--log-level", "ERROR"}, e.Limits.args()...)...)
 	cmd.Env = safeEnv(map[string]string{"RCLONE_RC_PASS": pw})
 	configureChild(cmd, false)
 	if err := cmd.Start(); err != nil {

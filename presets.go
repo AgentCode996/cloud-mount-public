@@ -114,17 +114,20 @@ func testDAVWithClient(ctx context.Context, c *http.Client, p DAVPreset, endpoin
 		return err
 	}
 	// Depth zero, only resourcetype; no files listed and nothing written.
-	body := strings.NewReader(`<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>`)
-	req, err := http.NewRequestWithContext(ctx, "PROPFIND", u, body)
-	if err != nil {
-		return errors.New("无法建立连接请求。")
+	makeReq := func() (*http.Request, error) {
+		body := strings.NewReader(`<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>`)
+		req, err := http.NewRequestWithContext(ctx, "PROPFIND", u, body)
+		if err != nil {
+			return nil, errors.New("无法建立连接请求。")
+		}
+		req.Header.Set("Depth", "0")
+		req.Header.Set("Content-Type", "application/xml; charset=utf-8")
+		if user != "" || pass != "" {
+			req.SetBasicAuth(user, pass)
+		}
+		return req, nil
 	}
-	req.Header.Set("Depth", "0")
-	req.Header.Set("Content-Type", "application/xml; charset=utf-8")
-	if user != "" || pass != "" {
-		req.SetBasicAuth(user, pass)
-	}
-	res, err := c.Do(req)
+	res, err := readWithBackoff(ctx, c, makeReq)
 	if err != nil {
 		return errors.New("连接未成功，检查服务是否启动、网络及 HTTPS 证书。")
 	}

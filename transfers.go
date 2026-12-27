@@ -22,11 +22,13 @@ type TransferRequest struct {
 	Move                     bool
 	Directory                bool
 	Resume                   bool
+	Backup                   *BackupPlan
 }
 type TransferJob struct {
 	ID           int
 	Request      TransferRequest
 	State, Error string
+	Summary      string
 	Bytes, Total int64
 	Speed        float64
 	Attempts     int
@@ -39,6 +41,8 @@ type TransferQueue struct {
 	engine       *Engine
 	historyPath  string
 	historyError string
+	activeID     int
+	cancel       context.CancelFunc
 }
 
 func NewTransferQueue(e *Engine) *TransferQueue { return &TransferQueue{engine: e} }
@@ -54,6 +58,13 @@ func (q *TransferQueue) Enqueue(req TransferRequest) (int, error) {
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if req.Backup != nil {
+		for _, j := range q.jobs {
+			if j.Request.Backup != nil && j.Request.Backup.ID == req.Backup.ID && (j.State == "等待" || j.State == "执行中") {
+				return 0, errors.New("此备份计划已有任务")
+			}
+		}
+	}
 	if req.Resume {
 		return 0, errors.New("只有已失败/中断的目录任务可以手动恢复。")
 	}
@@ -124,22 +135,38 @@ func (q *TransferQueue) worker() {
 			q.mu.Unlock()
 			continue
 		}
-		q.mu.Unlock()
 		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Hour)
+		q.activeID = j.ID
+		q.cancel = cancel
+		q.mu.Unlock()
 		work := q.engine.transferFile
 		if j.Request.Directory {
 			work = q.engine.transferDirectory
 		}
-		err := work(ctx, j.Request, func(b, t int64, s float64) {
+		progress := func(b, t int64, s float64) {
 			q.mu.Lock()
 			q.jobs[idx].Bytes = b
 			q.jobs[idx].Total = t
 			q.jobs[idx].Speed = s
 			q.mu.Unlock()
-		})
+		}
+		var err error
+		var summary string
+		if j.Request.Backup != nil {
+			summary, err = q.engine.runBackup(ctx, *j.Request.Backup, progress)
+		} else {
+			err = work(ctx, j.Request, progress)
+		}
+		canceled := ctx.Err() != nil
 		cancel()
 		q.mu.Lock()
-		if err != nil {
+		q.activeID = 0
+		q.cancel = nil
+		q.jobs[idx].Summary = summary
+		if canceled {
+			q.jobs[idx].State = "中断"
+			q.jobs[idx].Error = "已取消或超时；可能存在部分目标，核对后手动重试。"
+		} else if err != nil {
 			q.jobs[idx].State = "失败"
 			q.jobs[idx].Error = err.Error()
 		} else {
@@ -155,7 +182,35 @@ func (q *TransferQueue) worker() {
 		q.mu.Unlock()
 	}
 }
+func (q *TransferQueue) Cancel(id int) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for i := range q.jobs {
+		j := &q.jobs[i]
+		if j.ID != id {
+			continue
+		}
+		if j.State == "等待" {
+			old := *j
+			j.State = "中断"
+			j.Error = "已取消排队任务"
+			if err := q.persist(); err != nil {
+				*j = old
+				return err
+			}
+			return nil
+		}
+		if j.State == "执行中" && q.activeID == id && q.cancel != nil {
+			q.cancel()
+			return nil
+		}
+	}
+	return errors.New("只能取消等待中或执行中的任务")
+}
 func validateTransfer(r TransferRequest) error {
+	if r.Backup != nil {
+		return validateBackup(*r.Backup)
+	}
 	if r.Directory && r.Move {
 		return errors.New("目录任务不支持移动或删除源目录。")
 	}
@@ -284,12 +339,24 @@ func (e *Engine) transferFile(ctx context.Context, r TransferRequest, progress f
 		f.Close()
 		defer os.Remove(dst)
 	}
+	var sourceHash string
+	if !r.Move {
+		var hashErr error
+		if r.Upload {
+			sourceHash, hashErr = localBackupHash(r.Local, total)
+		} else {
+			sourceHash, hashErr = e.remoteBackupHash(ctx, r.Remote, r.Path, total)
+		}
+		if hashErr != nil {
+			return hashErr
+		}
+	}
 	progress(0, total, 0)
 	cmdName := "copyto"
 	if r.Move {
 		cmdName = "moveto"
 	}
-	args := []string{cmdName, src, dst, "--config", e.Config, "--immutable", "--retries", "1", "--low-level-retries", "2", "--stats", "1s", "--stats-log-level", "NOTICE", "--use-json-log"}
+	args := []string{cmdName, src, dst, "--config", e.Config, "--immutable", "--stats", "1s", "--stats-log-level", "NOTICE", "--use-json-log"}
 	if r.Move {
 		args = append(args, "--ignore-existing")
 	}
@@ -297,7 +364,7 @@ func (e *Engine) transferFile(ctx context.Context, r TransferRequest, progress f
 		args[4] = e.Config // temp file is reserved but empty; allow copy into our own generated path only.
 		args = append(args[:5], args[6:]...)
 	}
-	cmd := exec.CommandContext(ctx, e.Binary, args...)
+	cmd := exec.CommandContext(ctx, e.Binary, e.transferArgs(args)...)
 	configureChild(cmd, false)
 	cmd.Env = safeEnv(nil)
 	pipe, err := cmd.StderrPipe()
@@ -310,7 +377,11 @@ func (e *Engine) transferFile(ctx context.Context, r TransferRequest, progress f
 	}
 	scan := bufio.NewScanner(pipe)
 	scan.Buffer(make([]byte, 4096), 1<<20)
+	limited := false
 	for scan.Scan() {
+		if indicatesThrottle(string(scan.Bytes())) {
+			limited = true
+		}
 		var x struct {
 			Stats *struct {
 				Bytes int64   `json:"bytes"`
@@ -327,12 +398,21 @@ func (e *Engine) transferFile(ctx context.Context, r TransferRequest, progress f
 		}
 	}
 	if err = cmd.Wait(); err != nil {
+		if limited {
+			return errors.New(rateLimitedMessage)
+		}
 		return errors.New("传输未确认完成；请检查账号、网络、权限或目标冲突。可手动重试。")
 	}
 	if r.TargetRemote != "" {
 		st, err := e.remoteStat(ctx, r.TargetRemote, r.TargetPath)
 		if err != nil || st == nil || st.IsDir || st.Size != total {
 			return errors.New("复制/移动后目标大小无法核实，请检查源及目标，不自动重试。")
+		}
+		if !r.Move {
+			got, err := e.remoteBackupHash(ctx, r.TargetRemote, r.TargetPath, total)
+			if err != nil || got != sourceHash {
+				return errors.New("跨云复制后 SHA-256 无法确认一致，保留源文件，核对目标。")
+			}
 		}
 		if r.Move {
 			original, err := e.remoteStat(ctx, r.Remote, r.Path)
@@ -345,10 +425,18 @@ func (e *Engine) transferFile(ctx context.Context, r TransferRequest, progress f
 		if err != nil || st == nil || st.IsDir || st.Size != total {
 			return errors.New("上传后目标大小无法核实，请刷新目录，不自动重试。")
 		}
+		got, err := e.remoteBackupHash(ctx, r.Remote, r.Path, total)
+		if err != nil || got != sourceHash {
+			return errors.New("上传后 SHA-256 未确认一致，保留源文件并核对目标。")
+		}
 	} else {
 		st, err := os.Stat(dst)
 		if err != nil || st.Size() != total {
 			return errors.New("下载文件大小校验未通过。")
+		}
+		got, err := localBackupHash(dst, total)
+		if err != nil || got != sourceHash {
+			return errors.New("下载后 SHA-256 校验失败，未提交目标。")
 		}
 		if err = os.Link(dst, r.Local); err != nil {
 			return errors.New("无法无覆盖地提交下载（目标已存在或文件系统不支持硬链接）。")

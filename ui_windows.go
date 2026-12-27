@@ -484,7 +484,8 @@ func wndProc(h, m, w, l uintptr) uintptr {
 			if g.settings.Theme == "" {
 				g.applyTheme()
 			}
-		case 0x113: // WM_TIMER: update the local queue only; no network polling.
+		case 0x113: // Local queue refresh and user-enabled recurring backup scheduler.
+			g.scheduleBackup()
 			if g.page == 3 && g.transferQueue != nil && !g.busy {
 				g.refreshTransfers()
 			}
@@ -543,6 +544,12 @@ func wndProc(h, m, w, l uintptr) uintptr {
 				g.clearCompleted()
 			case idRetry:
 				g.retryTransfer()
+			case idBackup:
+				g.backupDialog()
+			case idLimits:
+				g.limitsDialog()
+			case idCancelTransfer:
+				g.cancelTransfer()
 			case idProtocol:
 				g.protocolDialog()
 			case idCrossCopy:
@@ -680,6 +687,7 @@ func main() {
 	g.accountStates = map[string]string{}
 	g.settingsPath = filepath.Join(data, "preferences.json")
 	g.settings, _ = loadSettings(g.settingsPath)
+	g.engine.Limits = g.settings.Limits.effective()
 	app = g
 	dc, _, _ := pGetDC.Call(0)
 	if dc != 0 {
@@ -708,6 +716,9 @@ func main() {
 		code := g.verifyDashboard()
 		if code == 0 {
 			code = g.verifyAccountWizard()
+		}
+		if code == 0 {
+			code = g.verifyBackupUI()
 		}
 		pDestroy.Call(hwnd)
 		_ = os.RemoveAll(data)

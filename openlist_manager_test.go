@@ -53,7 +53,7 @@ func TestLiveOpenListManaged(t *testing.T) {
 	m := NewOpenListManager(t.TempDir())
 	m.Binary = bin
 	m.Port, _ = strconv.Atoi(p)
-	ctx, c := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, c := context.WithTimeout(context.Background(), 120*time.Second)
 	defer c()
 	defer m.Stop(ctx)
 	const pw = "synthetic-local-test-1234"

@@ -87,7 +87,7 @@ func (g *gui) dashboard() {
 	g.button("跨云复制", 605, 546, 150, 43, idCrossCopy)
 	g.button("移动 / 改名", 765, 546, 185, 43, idMoveFile)
 	g.page = 3
-	g.heading("传输与缓存", "单文件顺序传输队列 · 失败可重试 · 挂载缓存状态独立查看。")
+	g.heading("传输与缓存", "顺序任务队列 · 增量备份 · 失败可重试/取消 · 缓存独立查看。")
 	g.statsSummary = g.label("尚未获取统计。", 210, 122, 740, 68)
 	g.statsList = g.control("LISTBOX", "", wsBorder|wsTabstop|wsVScroll|0x100, 210, 200, 740, 112, 715)
 	g.transferList = g.control("LISTBOX", "", wsBorder|wsTabstop|wsVScroll|0x101, 210, 328, 740, 170, 727)
@@ -95,8 +95,9 @@ func (g *gui) dashboard() {
 	g.button("刷新任务", 400, 510, 145, 38, idTransferRefresh)
 	g.button("重试失败", 555, 510, 155, 38, idRetry)
 	g.button("清理已完成", 720, 510, 230, 38, idClearTasks)
+	g.button("自动备份计划", 210, 560, 230, 38, idBackup)
+	g.button("取消所选任务", 450, 560, 220, 38, idCancelTransfer)
 	g.button("最近操作记录", 720, 560, 230, 38, idLog)
-	g.label("写缓存仍有任务或错误时，程序会拒绝卸载。", 210, 560, 490, 40)
 	g.page = 4
 	g.heading("设置与帮助", "本机配置 · 当前版本 v"+Version+" · 更新来源由你确认")
 	g.startup = g.control("BUTTON", "Windows 登录时启动本工具", 0x3|wsTabstop, 210, 132, 400, 34, idStartup)
@@ -112,6 +113,7 @@ func (g *gui) dashboard() {
 	g.label("主题：", 210, 365, 130, 30)
 	g.themeChoice = g.control("COMBOBOX", "", 0x3|wsTabstop, 350, 361, 240, 150, idTheme)
 	combo(g.themeChoice, []string{"跟随系统", "浅色", "深色"}, themeLabel(g.settings.Theme))
+	g.button("传输限流设置", 600, 360, 350, 40, idLimits)
 	g.label("独立组件：OpenList "+OpenListVersion+"（AGPL-3.0） · rclone 1.76.1。高级配置在云盘概览；请勿共享本机凭据配置。", 210, 420, 740, 60)
 	g.pageBuilding = false
 	g.showPage(0)

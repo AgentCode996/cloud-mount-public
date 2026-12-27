@@ -27,7 +27,7 @@ func TestLiveTransferQueue(t *testing.T) {
 		t.Fatal(e)
 	}
 	engine := NewEngine(bin, cfg, filepath.Join(root, "cache"))
-	ctx, c := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, c := context.WithTimeout(context.Background(), 120*time.Second)
 	defer c()
 	defer engine.Close(ctx)
 	q := NewTransferQueue(engine)

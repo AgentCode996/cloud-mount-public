@@ -14,7 +14,7 @@ import (
 )
 
 func (e *Engine) runTransferCommand(ctx context.Context, args []string, progress func(int64, int64, float64)) error {
-	cmd := exec.CommandContext(ctx, e.Binary, args...)
+	cmd := exec.CommandContext(ctx, e.Binary, e.transferArgs(args)...)
 	configureChild(cmd, false)
 	cmd.Env = safeEnv(nil)
 	p, err := cmd.StderrPipe()
@@ -27,7 +27,11 @@ func (e *Engine) runTransferCommand(ctx context.Context, args []string, progress
 	}
 	scan := bufio.NewScanner(p)
 	scan.Buffer(make([]byte, 4096), 1<<20)
+	limited := false
 	for scan.Scan() {
+		if indicatesThrottle(string(scan.Bytes())) {
+			limited = true
+		}
 		var v struct {
 			Stats *struct {
 				Bytes, TotalBytes int64
@@ -38,7 +42,11 @@ func (e *Engine) runTransferCommand(ctx context.Context, args []string, progress
 			progress(v.Stats.Bytes, v.Stats.TotalBytes, v.Stats.Speed)
 		}
 	}
-	return cmd.Wait()
+	err = cmd.Wait()
+	if err != nil && limited {
+		return errors.New(rateLimitedMessage)
+	}
+	return err
 }
 func (e *Engine) transferDirectory(ctx context.Context, r TransferRequest, progress func(int64, int64, float64)) error {
 	if err := validateTransfer(r); err != nil {
@@ -114,11 +122,11 @@ func (e *Engine) transferDirectory(ctx context.Context, r TransferRequest, progr
 		}
 	}
 	progress(0, -1, 0)
-	args := []string{"copy", src, dst, "--config", e.Config, "--immutable", "--create-empty-src-dirs", "--retries", "1", "--low-level-retries", "2", "--stats", "1s", "--stats-log-level", "NOTICE", "--use-json-log"}
+	args := []string{"copy", src, dst, "--config", e.Config, "--immutable", "--create-empty-src-dirs", "--stats", "1s", "--stats-log-level", "NOTICE", "--use-json-log"}
 	if err := e.runTransferCommand(ctx, args, progress); err != nil {
-		return errors.New("目录复制未确认完成，可能已有部分文件。不会删源或覆盖已有不同文件；核对后可手动重试。")
+		return safeTransferError(err, "目录复制未确认完成，可能已有部分文件。不会删源或覆盖已有不同文件；核对后可手动重试。")
 	}
-	if err := e.runTransferCommand(ctx, []string{"check", src, dst, "--one-way", "--config", e.Config, "--retries", "1", "--use-json-log"}, func(int64, int64, float64) {}); err != nil {
+	if err := e.runTransferCommand(ctx, []string{"check", src, dst, "--one-way", "--download", "--config", e.Config, "--use-json-log"}, func(int64, int64, float64) {}); err != nil {
 		return errors.New("目录内容核验失败；未自动删除或覆盖。")
 	}
 	if download {
